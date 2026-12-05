@@ -184,6 +184,12 @@ void Engine::Tick(float dt) {
 
         // Update Player (Ben 10) Physics, Camera-Relative Input, and Omnitrix State
         m_Player.Update(dt, pad, m_CamYaw, groundHeight);
+        if (m_Player.GetCurrentForm() != m_LastForm) {
+            m_LastForm = m_Player.GetCurrentForm();
+            const auto& tPos = m_Player.GetPosition();
+            SpawnParticleBurst({tPos.x, tPos.y + 4.0f, tPos.z}, 16, 0xFF00FF66, 26.0f, 1.3f, 0.55f, -10.0f);
+            SpawnShockwave(tPos, 16.0f, 0.35f, 0xFF00FF66);
+        }
 
         // Handle Alien Signature Special Moves (RMB / Triangle)
         if (m_Player.ConsumeSpecialTriggered()) {
@@ -197,10 +203,15 @@ void Engine::Tick(float dt) {
                 proj.life = 1.6f;
                 proj.damage = 35.0f;
                 m_Projectiles.push_back(proj);
+                SpawnParticleBurst(proj.pos, 8, 0xFF00AAFF, 18.0f, 1.1f, 0.35f, -15.0f);
                 m_CameraShake = std::max(m_CameraShake, 0.45f);
             } else if (form == Game::AlienForm::FOUR_ARMS) {
+                SpawnShockwave(pPos, 32.0f, 0.45f, 0xFF0055FF);
+                SpawnParticleBurst({pPos.x, pPos.y + 1.5f, pPos.z}, 18, 0xFF00AAFF, 36.0f, 1.4f, 0.5f, -45.0f);
                 m_CameraShake = std::max(m_CameraShake, 1.3f);
             } else if (form == Game::AlienForm::XLR8 || form == Game::AlienForm::CANNONBOLT) {
+                u32 dashCol = (form == Game::AlienForm::XLR8) ? 0xFFFFCC00 : 0xFFEAEAEA;
+                SpawnParticleBurst({pPos.x, pPos.y + 2.5f, pPos.z}, 12, dashCol, 22.0f, 1.1f, 0.4f, -18.0f);
                 m_CameraShake = std::max(m_CameraShake, 0.7f);
             }
         }
@@ -230,11 +241,16 @@ void Engine::Tick(float dt) {
                 m_ComboTimer = 3.5f;
                 m_Score += 25;
                 m_CameraShake = std::max(m_CameraShake, 0.5f);
+                const auto& ePos = enemy.GetPosition();
+                SpawnParticleBurst({ePos.x, ePos.y + 5.5f, ePos.z}, 10, 0xFF00FFFF, 28.0f, 1.0f, 0.35f, -35.0f);
             }
             if (!wasDead && enemy.IsDead()) {
                 m_Score += 150;
                 m_CameraShake = std::max(m_CameraShake, 1.5f);
-                spawnOrbs(enemy.GetPosition());
+                const auto& ePos = enemy.GetPosition();
+                SpawnParticleBurst({ePos.x, ePos.y + 5.5f, ePos.z}, 20, 0xFF0055FF, 38.0f, 1.6f, 0.65f, -25.0f);
+                SpawnShockwave(ePos, 22.0f, 0.4f, 0xFF00AAFF);
+                spawnOrbs(ePos);
             }
             if (!enemy.IsDead()) aliveDrones++;
         }
@@ -246,6 +262,9 @@ void Engine::Tick(float dt) {
             p.pos.y += p.vel.y * dt;
             p.pos.z += p.vel.z * dt;
             p.life -= dt;
+            if ((m_FrameCounter % 2) == 0) {
+                SpawnParticleBurst(p.pos, 1, 0xFF0088FF, 6.0f, 0.9f, 0.22f, 5.0f);
+            }
 
             bool hit = false;
             for (auto& enemy : m_Enemies) {
@@ -264,8 +283,10 @@ void Engine::Tick(float dt) {
                     m_ComboTimer = 3.5f;
                     m_Score += 35;
                     m_CameraShake = std::max(m_CameraShake, 1.1f);
+                    SpawnParticleBurst(p.pos, 14, 0xFF0066FF, 32.0f, 1.3f, 0.45f, -30.0f);
                     if (!wasDead && enemy.IsDead()) {
                         m_Score += 150;
+                        SpawnShockwave(ePos, 22.0f, 0.4f, 0xFF00AAFF);
                         spawnOrbs(ePos);
                     }
                     hit = true;
@@ -314,6 +335,7 @@ void Engine::Tick(float dt) {
                 m_Player.Heal(12.0f);
                 m_Player.AddOmnitrixCharge(15.0f);
                 m_Score += 50;
+                SpawnParticleBurst(orb.pos, 8, 0xFF00FF7F, 18.0f, 0.85f, 0.3f, 12.0f);
                 Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
                 m_Orbs.erase(m_Orbs.begin() + i);
             } else if (orb.life <= 0.0f) {
@@ -328,6 +350,34 @@ void Engine::Tick(float dt) {
             if (m_ComboTimer <= 0.0f) m_ComboCount = 0;
         }
         m_CameraShake = std::max(0.0f, m_CameraShake - dt * 4.5f);
+
+        // Update 3D Particles
+        for (size_t i = 0; i < m_Particles.size(); ) {
+            auto& pt = m_Particles[i];
+            pt.life -= dt;
+            if (pt.life <= 0.0f) {
+                m_Particles.erase(m_Particles.begin() + i);
+                continue;
+            }
+            pt.vel.y += pt.gravity * dt;
+            pt.pos.x += pt.vel.x * dt;
+            pt.pos.y += pt.vel.y * dt;
+            pt.pos.z += pt.vel.z * dt;
+            ++i;
+        }
+
+        // Update Expanding Ground Shockwaves
+        for (size_t i = 0; i < m_Shockwaves.size(); ) {
+            auto& sw = m_Shockwaves[i];
+            sw.life -= dt;
+            if (sw.life <= 0.0f || sw.maxLife <= 0.0f) {
+                m_Shockwaves.erase(m_Shockwaves.begin() + i);
+                continue;
+            }
+            float progress = 1.0f - (sw.life / sw.maxLife);
+            sw.radius = 2.0f + (sw.maxRadius - 2.0f) * progress;
+            ++i;
+        }
 
         // Level progression trigger: Activate Canyon Exit Portal when all drones are defeated
         if (aliveDrones == 0 && !m_PortalActive) {
@@ -444,6 +494,10 @@ void Engine::Render() {
 
     // 5. Render Player (Ben 10 / Active Alien) in Solid 3D
     HAL_RenderPlayer(m_Player, m_Camera);
+
+    // 6. Render 3D Particles & Ground Shockwaves
+    HAL_RenderShockwaves(m_Shockwaves, m_Camera);
+    HAL_RenderParticles(m_Particles, m_Camera);
 
     if (m_TitleScreen) {
         HAL_DrawString(135, 84, "BEN 10: PROTECTOR OF EARTH", 0xFF00FF88);
@@ -583,6 +637,9 @@ void Engine::ResetStage() {
     m_Paused = false;
     m_Projectiles.clear();
     m_Orbs.clear();
+    m_Particles.clear();
+    m_Shockwaves.clear();
+    m_LastForm = m_Player.GetCurrentForm();
     m_ComboCount = 0;
     m_BestCombo = 0;
     m_Score = 0;
@@ -596,4 +653,39 @@ void Engine::ResetStage() {
     m_Camera.x = spawnPos.x;
     m_Camera.y = spawnPos.y + 25.0f;
     m_Camera.z = spawnPos.z - 50.0f;
+}
+
+void Engine::SpawnParticleBurst(const Quantum::Vector3& origin, int count, u32 color,
+                                float speed, float size, float life, float gravity) {
+    for (int i = 0; i < count; ++i) {
+        if (m_Particles.size() >= 240) {
+            m_Particles.erase(m_Particles.begin());
+        }
+        float a = (static_cast<float>(i) / std::max(1, count)) * 6.2831853f + m_GameTime * 7.3f;
+        float pitch = 0.25f + 0.65f * ((i % 3) * 0.5f);
+        Particle3D pt;
+        pt.pos = origin;
+        pt.vel = {
+            std::cos(a) * speed,
+            speed * pitch,
+            std::sin(a) * speed
+        };
+        pt.life = life * (0.8f + 0.2f * (i % 2));
+        pt.maxLife = pt.life;
+        pt.size = size;
+        pt.gravity = gravity;
+        pt.color = color;
+        m_Particles.push_back(pt);
+    }
+}
+
+void Engine::SpawnShockwave(const Quantum::Vector3& origin, float maxRadius, float life, u32 color) {
+    Shockwave3D sw;
+    sw.pos = origin;
+    sw.radius = 2.0f;
+    sw.maxRadius = maxRadius;
+    sw.life = life;
+    sw.maxLife = life;
+    sw.color = color;
+    m_Shockwaves.push_back(sw);
 }

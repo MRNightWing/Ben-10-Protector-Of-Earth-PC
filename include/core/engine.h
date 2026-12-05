@@ -70,10 +70,17 @@ private:
     };
     std::vector<PlayerProjectile> m_Projectiles;
     std::vector<EnergyOrb> m_Orbs;
+    std::vector<Particle3D> m_Particles;
+    std::vector<Shockwave3D> m_Shockwaves;
+    Game::AlienForm m_LastForm = Game::AlienForm::BEN_TENNYSON;
     int m_ComboCount = 0;
     int m_BestCombo = 0;
     int m_Score = 0;
     float m_ComboTimer = 0.0f;
     float m_StageTime = 0.0f;
     float m_CameraShake = 0.0f;
+
+    void SpawnParticleBurst(const Quantum::Vector3& origin, int count, u32 color,
+                            float speed, float size, float life, float gravity = -30.0f);
+    void SpawnShockwave(const Quantum::Vector3& origin, float maxRadius, float life, u32 color);
 };

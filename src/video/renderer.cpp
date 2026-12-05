@@ -675,6 +675,25 @@ void HAL_RenderPlayer(const Game::Player& player, const Camera3D& camera) {
 
     drawBox(pos.x, headY, pos.z, 2.0f * scale, 2.0f * scale, 2.0f * scale, yaw, headColor);
 
+    // Character Eyes / Visor Details
+    float eyeFwdX = pos.x + fwdX * (1.02f * scale);
+    float eyeFwdZ = pos.z + fwdZ * (1.02f * scale);
+    if (form == Game::AlienForm::BEN_TENNYSON) {
+        drawBox(eyeFwdX - pCos * 0.42f, headY + 0.15f, eyeFwdZ + pSin * 0.42f, 0.35f, 0.35f, 0.25f, yaw, 0xFF00CC44);
+        drawBox(eyeFwdX + pCos * 0.42f, headY + 0.15f, eyeFwdZ - pSin * 0.42f, 0.35f, 0.35f, 0.25f, yaw, 0xFF00CC44);
+    } else if (form == Game::AlienForm::FOUR_ARMS) {
+        for (int row = 0; row < 2; ++row) {
+            float ey = headY + (row == 0 ? 0.35f : -0.15f) * scale;
+            drawBox(eyeFwdX - pCos * 0.45f * scale, ey, eyeFwdZ + pSin * 0.45f * scale, 0.3f * scale, 0.25f * scale, 0.25f * scale, yaw, 0xFF00FFFF);
+            drawBox(eyeFwdX + pCos * 0.45f * scale, ey, eyeFwdZ - pSin * 0.45f * scale, 0.3f * scale, 0.25f * scale, 0.25f * scale, yaw, 0xFF00FFFF);
+        }
+    } else if (form == Game::AlienForm::HEATBLAST) {
+        drawBox(eyeFwdX - pCos * 0.42f * scale, headY + 0.15f * scale, eyeFwdZ + pSin * 0.42f * scale, 0.42f * scale, 0.32f * scale, 0.25f * scale, yaw, 0xFF80FFFF);
+        drawBox(eyeFwdX + pCos * 0.42f * scale, headY + 0.15f * scale, eyeFwdZ - pSin * 0.42f * scale, 0.42f * scale, 0.32f * scale, 0.25f * scale, yaw, 0xFF80FFFF);
+    } else if (form == Game::AlienForm::WILDVINE) {
+        drawBox(eyeFwdX, headY + 0.2f * scale, eyeFwdZ, 0.55f * scale, 0.5f * scale, 0.28f * scale, yaw, 0xFF00FFFF);
+    }
+
     if (form == Game::AlienForm::BEN_TENNYSON) {
         // Brown hair cap
         drawBox(pos.x - fwdX * 0.1f, headY + 0.85f * scale, pos.z - fwdZ * 0.1f,
@@ -710,6 +729,12 @@ void HAL_RenderPlayer(const Game::Player& player, const Camera3D& camera) {
     u32 pantsColor = (form == Game::AlienForm::HEATBLAST) ? 0xFF183088 : 0xFF202020;
     drawBox(legL_X, legY, legL_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale, yaw, pantsColor);
     drawBox(legR_X, legY, legR_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale, yaw, pantsColor);
+    // Boots / Feet accents
+    u32 bootColor = (form == Game::AlienForm::BEN_TENNYSON) ? 0xFFEEEEEE : 0xFF141418;
+    drawBox(legL_X + fwdX * 0.2f * scale, pos.y + 0.45f * scale, legL_Z + fwdZ * 0.2f * scale,
+            1.35f * scale, 0.7f * scale, 1.8f * scale, yaw, bootColor);
+    drawBox(legR_X + fwdX * 0.2f * scale, pos.y + 0.45f * scale, legR_Z + fwdZ * 0.2f * scale,
+            1.35f * scale, 0.7f * scale, 1.8f * scale, yaw, bootColor);
 
     // 4. Arms (Animated Swing + Attack Punch)
     float armY = pos.y + 4.8f * scale + bobY + punchLift;
@@ -863,6 +888,11 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
         RasterizeBox3D(podR_X, hoverY - 0.4f, podR_Z, 0.8f, 0.8f, 2.2f,
                        yaw, 0xFF2A2220, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
+        // Pulsing Hover Thruster Glow underneath Drone
+        float thrustPulse = 0.7f + 0.35f * std::sin(time * 22.0f + pos.x);
+        RasterizeBox3D(pos.x, hoverY - 1.3f, pos.z, 1.6f * thrustPulse, 0.7f * thrustPulse, 1.6f * thrustPulse,
+                       yaw + time * 5.0f, 0xFF00AAFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+
         // Overhead Health Bar
         ScreenVertex hpV;
         if (ProjectPoint(pos.x, hoverY + 3.5f, pos.z, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY, hpV)) {
@@ -973,6 +1003,55 @@ void HAL_RenderOrbs(const std::vector<Quantum::Vector3>& positions, float time, 
         RasterizeBox3D(pos.x, pos.y + bob, pos.z, 1.6f, 1.6f, 1.6f,
                        time * 3.5f + static_cast<float>(i), 0xFF00FF7F,
                        camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    }
+}
+
+void HAL_RenderParticles(const std::vector<Particle3D>& particles, const Camera3D& camera) {
+    if (particles.empty()) return;
+    float cosYaw = std::cos(camera.yaw);
+    float sinYaw = std::sin(camera.yaw);
+    float cosPitch = std::cos(camera.pitch);
+    float sinPitch = std::sin(camera.pitch);
+    float fovRad = camera.fov * (3.14159265f / 180.0f);
+    float focalLength = (PSP_SCREEN_WIDTH * 0.5f) / std::tan(fovRad * 0.5f);
+    float centerX = PSP_SCREEN_WIDTH * 0.5f;
+    float centerY = PSP_SCREEN_HEIGHT * 0.5f;
+
+    for (const auto& p : particles) {
+        if (p.life <= 0.0f || p.maxLife <= 0.0f) continue;
+        float t = std::clamp(p.life / p.maxLife, 0.0f, 1.0f);
+        float s = std::max(0.25f, p.size * t);
+        RasterizeBox3D(p.pos.x, p.pos.y, p.pos.z, s, s, s,
+                       p.life * 9.0f, p.color,
+                       camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    }
+}
+
+void HAL_RenderShockwaves(const std::vector<Shockwave3D>& shockwaves, const Camera3D& camera) {
+    if (shockwaves.empty()) return;
+    float cosYaw = std::cos(camera.yaw);
+    float sinYaw = std::sin(camera.yaw);
+    float cosPitch = std::cos(camera.pitch);
+    float sinPitch = std::sin(camera.pitch);
+    float fovRad = camera.fov * (3.14159265f / 180.0f);
+    float focalLength = (PSP_SCREEN_WIDTH * 0.5f) / std::tan(fovRad * 0.5f);
+    float centerX = PSP_SCREEN_WIDTH * 0.5f;
+    float centerY = PSP_SCREEN_HEIGHT * 0.5f;
+
+    constexpr int kSegments = 14;
+    for (const auto& sw : shockwaves) {
+        if (sw.life <= 0.0f || sw.maxLife <= 0.0f) continue;
+        float t = std::clamp(sw.life / sw.maxLife, 0.0f, 1.0f);
+        float segW = std::max(0.6f, 2.2f * t);
+        float segH = std::max(0.35f, 1.4f * t);
+        for (int i = 0; i < kSegments; ++i) {
+            float angle = (static_cast<float>(i) / kSegments) * 6.2831853f;
+            float sx = sw.pos.x + std::cos(angle) * sw.radius;
+            float sz = sw.pos.z + std::sin(angle) * sw.radius;
+            RasterizeBox3D(sx, sw.pos.y + 0.6f, sz, segW, segH, segW,
+                           -angle, sw.color,
+                           camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        }
     }
 }
 

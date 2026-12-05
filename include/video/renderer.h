@@ -2,6 +2,7 @@
 #include "psp/types.h"
 #include "psp/display.h"
 #include "quantum/r4m_parser.h"
+#include <vector>
 
 namespace Game {
     class Player;
@@ -37,6 +38,27 @@ void HAL_RenderPlayer(const Game::Player& player, const Camera3D& camera);
 void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camera3D& camera);
 void HAL_RenderHUD(const Game::Player& player);
 void HAL_RenderExitPortal(const Quantum::Vector3& pos, float time, const Camera3D& camera, bool active);
+struct Particle3D {
+    Quantum::Vector3 pos;
+    Quantum::Vector3 vel;
+    float life = 0.0f;
+    float maxLife = 1.0f;
+    float size = 0.8f;
+    float gravity = -30.0f;
+    u32 color = 0xFFFFFFFF;
+};
+
+struct Shockwave3D {
+    Quantum::Vector3 pos;
+    float radius = 2.0f;
+    float maxRadius = 28.0f;
+    float life = 0.0f;
+    float maxLife = 0.5f;
+    u32 color = 0xFF00FF88;
+};
+
 void HAL_RenderProjectiles(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera);
 void HAL_RenderOrbs(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera);
+void HAL_RenderParticles(const std::vector<Particle3D>& particles, const Camera3D& camera);
+void HAL_RenderShockwaves(const std::vector<Shockwave3D>& shockwaves, const Camera3D& camera);
 void HAL_DrawString(int x, int y, const char* str, u32 color);
