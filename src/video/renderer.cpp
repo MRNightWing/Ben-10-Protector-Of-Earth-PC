@@ -574,6 +574,9 @@ void HAL_RenderPlayer(const Game::Player& player, const Camera3D& camera) {
     const auto& pos = player.GetPosition();
     float yaw = player.GetYaw();
     u32 color = player.GetFormPrimaryColor();
+    auto form = player.GetCurrentForm();
+    auto state = player.GetState();
+    float time = SDL_GetTicks() * 0.001f;
 
     float cosYaw = std::cos(camera.yaw);
     float sinYaw = std::sin(camera.yaw);
@@ -587,86 +590,193 @@ void HAL_RenderPlayer(const Game::Player& player, const Camera3D& camera) {
 
     float pCos = std::cos(yaw);
     float pSin = std::sin(yaw);
+    float fwdX = -pSin;
+    float fwdZ = pCos;
 
     // Form-based dimensions
     float scale = 1.0f;
-    if (player.GetCurrentForm() == Game::AlienForm::FOUR_ARMS) {
+    if (form == Game::AlienForm::FOUR_ARMS) {
         scale = 1.45f;
-    } else if (player.GetCurrentForm() == Game::AlienForm::XLR8) {
+    } else if (form == Game::AlienForm::XLR8) {
         scale = 1.15f;
-    } else if (player.GetCurrentForm() == Game::AlienForm::CANNONBOLT) {
+    } else if (form == Game::AlienForm::CANNONBOLT) {
         scale = 1.35f;
     }
 
+    auto drawBox = [&](float bx, float by, float bz, float w, float h, float d, float byaw, u32 bcol) {
+        RasterizeBox3D(bx, by, bz, w, h, d, byaw, bcol,
+                       camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    };
+
+    // 0. Ground Shadow Disc (for crisp 3D depth perception)
+    drawBox(pos.x, pos.y + 0.15f, pos.z, 3.6f * scale, 0.12f, 3.6f * scale, yaw, 0xFF18141E);
+
+    // Cannonbolt Rolling Ball Form when running or attacking
+    if (form == Game::AlienForm::CANNONBOLT &&
+        (state == Game::PlayerState::RUNNING || player.IsAttacking())) {
+        float spinYaw = yaw + time * 10.0f;
+        float ballY = pos.y + 2.8f * scale;
+        drawBox(pos.x, ballY, pos.z, 4.4f * scale, 4.4f * scale, 4.4f * scale, spinYaw, 0xFF22CCEE);
+        drawBox(pos.x, ballY, pos.z, 4.8f * scale, 2.2f * scale, 4.8f * scale, spinYaw + 0.78f, 0xFFEAEAEA);
+        drawBox(pos.x, ballY, pos.z, 2.0f * scale, 4.8f * scale, 2.0f * scale, spinYaw, 0xFF202020);
+        if (player.IsAttacking()) {
+            drawBox(pos.x + fwdX * 2.5f * scale, ballY, pos.z + fwdZ * 2.5f * scale,
+                    5.2f * scale, 1.0f * scale, 5.2f * scale, spinYaw, 0xFF00FFFF);
+        }
+        return;
+    }
+
+    // Animation offsets
+    float stride = 0.0f;
+    float bobY = 0.0f;
+    float punchReach = 0.0f;
+    float punchLift = 0.0f;
+    if (state == Game::PlayerState::RUNNING) {
+        float phase = time * 13.0f;
+        stride = std::sin(phase) * 1.4f * scale;
+        bobY = std::abs(std::sin(phase)) * 0.45f * scale;
+    } else if (state == Game::PlayerState::JUMPING || state == Game::PlayerState::FALLING) {
+        stride = 0.8f * scale;
+        punchLift = 1.2f * scale;
+    }
+    if (player.IsAttacking()) {
+        float atkPulse = 0.6f + 0.4f * std::sin(time * 28.0f);
+        punchReach = ((state == Game::PlayerState::ATTACK_HEAVY) ? 3.2f : 2.3f) * scale * atkPulse;
+        punchLift = 0.6f * scale;
+    }
+
     // 1. Torso
-    float torsoY = pos.y + 4.5f * scale;
-    RasterizeBox3D(pos.x, torsoY, pos.z, 3.2f * scale, 4.2f * scale, 2.0f * scale,
-                   yaw, color, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    float torsoY = pos.y + 4.5f * scale + bobY;
+    drawBox(pos.x, torsoY, pos.z, 3.2f * scale, 4.2f * scale, 2.0f * scale, yaw, color);
 
-    // 2. Head
-    float headY = pos.y + 7.4f * scale;
-    RasterizeBox3D(pos.x, headY, pos.z, 2.0f * scale, 2.0f * scale, 2.0f * scale,
-                   yaw, 0xFFE0D0C0, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    // Form-specific torso details
+    if (form == Game::AlienForm::BEN_TENNYSON) {
+        // White jacket center stripe & collar
+        drawBox(pos.x + fwdX * 0.25f, torsoY, pos.z + fwdZ * 0.25f,
+                1.0f * scale, 4.25f * scale, 1.9f * scale, yaw, 0xFFEEEEEE);
+    } else if (form == Game::AlienForm::FOUR_ARMS) {
+        // Black belt & center stripe
+        drawBox(pos.x, pos.y + 2.8f * scale + bobY, pos.z,
+                3.4f * scale, 0.8f * scale, 2.2f * scale, yaw, 0xFF1E1E1E);
+    } else if (form == Game::AlienForm::HEATBLAST) {
+        // Magma core chest glow
+        drawBox(pos.x + fwdX * 0.35f, torsoY + 0.3f * scale, pos.z + fwdZ * 0.35f,
+                1.8f * scale, 2.2f * scale, 1.8f * scale, yaw, 0xFF00A5FF);
+    }
 
-    // 3. Legs
+    // 2. Head & Form Headgear
+    float headY = pos.y + 7.4f * scale + bobY;
+    u32 headColor = 0xFFE0D0C0;
+    if (form == Game::AlienForm::HEATBLAST) headColor = 0xFF0066FF;
+    else if (form == Game::AlienForm::FOUR_ARMS) headColor = 0xFF1A1ACC;
+    else if (form == Game::AlienForm::XLR8) headColor = 0xFF202020;
+    else if (form == Game::AlienForm::CANNONBOLT) headColor = 0xFFEAEAEA;
+    else if (form == Game::AlienForm::WILDVINE) headColor = 0xFF228822;
+
+    drawBox(pos.x, headY, pos.z, 2.0f * scale, 2.0f * scale, 2.0f * scale, yaw, headColor);
+
+    if (form == Game::AlienForm::BEN_TENNYSON) {
+        // Brown hair cap
+        drawBox(pos.x - fwdX * 0.1f, headY + 0.85f * scale, pos.z - fwdZ * 0.1f,
+                2.15f * scale, 0.75f * scale, 2.15f * scale, yaw, 0xFF283C5C);
+    } else if (form == Game::AlienForm::HEATBLAST) {
+        // Animated Flame Crown
+        float flameH = (1.5f + 0.5f * std::sin(time * 18.0f)) * scale;
+        drawBox(pos.x, headY + 1.4f * scale, pos.z, 1.5f * scale, flameH, 1.5f * scale, yaw + time * 2.0f, 0xFF00FFFF);
+        drawBox(pos.x, headY + 1.8f * scale, pos.z, 0.9f * scale, flameH * 0.8f, 0.9f * scale, yaw - time * 2.5f, 0xFF40CCFF);
+    } else if (form == Game::AlienForm::XLR8) {
+        // Cyan speed visor & elongated tail
+        drawBox(pos.x + fwdX * 0.8f * scale, headY + 0.1f * scale, pos.z + fwdZ * 0.8f * scale,
+                1.8f * scale, 0.7f * scale, 0.7f * scale, yaw, 0xFFFFFF00);
+        drawBox(pos.x - fwdX * 2.4f * scale, pos.y + 2.4f * scale + bobY, pos.z - fwdZ * 2.4f * scale,
+                0.7f * scale, 0.7f * scale, 3.8f * scale, yaw, 0xFFFFAA00);
+    } else if (form == Game::AlienForm::WILDVINE) {
+        // Shoulder plant pods & head crest
+        drawBox(pos.x, headY + 1.1f * scale, pos.z, 1.2f * scale, 1.0f * scale, 1.2f * scale, yaw, 0xFF33CC33);
+        drawBox(pos.x - pCos * 2.1f * scale, torsoY + 1.6f * scale, pos.z + pSin * 2.1f * scale,
+                1.3f * scale, 1.1f * scale, 1.3f * scale, yaw, 0xFF118822);
+        drawBox(pos.x + pCos * 2.1f * scale, torsoY + 1.6f * scale, pos.z - pSin * 2.1f * scale,
+                1.3f * scale, 1.1f * scale, 1.3f * scale, yaw, 0xFF118822);
+    }
+
+    // 3. Legs (Animated Swing)
     float legY = pos.y + 1.5f * scale;
     float legOffset = 0.9f * scale;
-    float legL_X = pos.x - pCos * legOffset;
-    float legL_Z = pos.z + pSin * legOffset;
-    float legR_X = pos.x + pCos * legOffset;
-    float legR_Z = pos.z - pSin * legOffset;
+    float legL_X = pos.x - pCos * legOffset + fwdX * stride;
+    float legL_Z = pos.z + pSin * legOffset + fwdZ * stride;
+    float legR_X = pos.x + pCos * legOffset - fwdX * stride;
+    float legR_Z = pos.z - pSin * legOffset - fwdZ * stride;
 
-    u32 pantsColor = 0xFF202020; // Black pants / dark alien armor
-    RasterizeBox3D(legL_X, legY, legL_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale,
-                   yaw, pantsColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-    RasterizeBox3D(legR_X, legY, legR_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale,
-                   yaw, pantsColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    u32 pantsColor = (form == Game::AlienForm::HEATBLAST) ? 0xFF183088 : 0xFF202020;
+    drawBox(legL_X, legY, legL_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale, yaw, pantsColor);
+    drawBox(legR_X, legY, legR_Z, 1.2f * scale, 3.0f * scale, 1.3f * scale, yaw, pantsColor);
 
-    // 4. Arms
-    float armY = pos.y + 4.8f * scale;
+    // 4. Arms (Animated Swing + Attack Punch)
+    float armY = pos.y + 4.8f * scale + bobY + punchLift;
     float armOffset = 2.2f * scale;
-    float armL_X = pos.x - pCos * armOffset;
-    float armL_Z = pos.z + pSin * armOffset;
-    float armR_X = pos.x + pCos * armOffset;
-    float armR_Z = pos.z - pSin * armOffset;
+    float armL_X = pos.x - pCos * armOffset - fwdX * stride * 0.8f;
+    float armL_Z = pos.z + pSin * armOffset - fwdZ * stride * 0.8f;
+    float armR_X = pos.x + pCos * armOffset + fwdX * (stride * 0.8f + punchReach);
+    float armR_Z = pos.z - pSin * armOffset + fwdZ * (stride * 0.8f + punchReach);
 
-    RasterizeBox3D(armL_X, armY, armL_Z, 1.1f * scale, 3.2f * scale, 1.2f * scale,
-                   yaw, color, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-    RasterizeBox3D(armR_X, armY, armR_Z, 1.1f * scale, 3.2f * scale, 1.2f * scale,
-                   yaw, color, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    drawBox(armL_X, armY, armL_Z, 1.1f * scale, 3.2f * scale, 1.2f * scale, yaw, color);
+    drawBox(armR_X, armY, armR_Z, 1.1f * scale, 3.2f * scale, 1.2f * scale, yaw, color);
+
+    // Omnitrix Watch on Ben's Left Wrist
+    if (form == Game::AlienForm::BEN_TENNYSON) {
+        drawBox(armL_X, armY - 0.9f, armL_Z, 1.25f, 0.55f, 1.35f, yaw, 0xFF00FF00);
+    }
 
     // Four Arms Extra Pair of Arms
-    if (player.GetCurrentForm() == Game::AlienForm::FOUR_ARMS) {
-        float arm2Y = pos.y + 3.2f * scale;
+    if (form == Game::AlienForm::FOUR_ARMS) {
+        float arm2Y = pos.y + 3.2f * scale + bobY + punchLift * 0.7f;
         float arm2Offset = 2.4f * scale;
-        float arm2L_X = pos.x - pCos * arm2Offset;
-        float arm2L_Z = pos.z + pSin * arm2Offset;
-        float arm2R_X = pos.x + pCos * arm2Offset;
-        float arm2R_Z = pos.z - pSin * arm2Offset;
+        float arm2L_X = pos.x - pCos * arm2Offset + fwdX * punchReach * 0.85f;
+        float arm2L_Z = pos.z + pSin * arm2Offset + fwdZ * punchReach * 0.85f;
+        float arm2R_X = pos.x + pCos * arm2Offset + fwdX * punchReach * 0.6f;
+        float arm2R_Z = pos.z - pSin * arm2Offset + fwdZ * punchReach * 0.6f;
 
-        RasterizeBox3D(arm2L_X, arm2Y, arm2L_Z, 1.0f * scale, 2.8f * scale, 1.1f * scale,
-                       yaw, color, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-        RasterizeBox3D(arm2R_X, arm2Y, arm2R_Z, 1.0f * scale, 2.8f * scale, 1.1f * scale,
-                       yaw, color, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        drawBox(arm2L_X, arm2Y, arm2L_Z, 1.0f * scale, 2.8f * scale, 1.1f * scale, yaw, color);
+        drawBox(arm2R_X, arm2Y, arm2R_Z, 1.0f * scale, 2.8f * scale, 1.1f * scale, yaw, color);
     }
 
     // 5. Omnitrix Emblem on Chest (Glowing Neon Green Quad)
-    float chestX = pos.x - pSin * (1.1f * scale);
-    float chestZ = pos.z + pCos * (1.1f * scale);
-    float chestY = pos.y + 5.2f * scale;
-    RasterizeBox3D(chestX, chestY, chestZ, 0.8f * scale, 0.8f * scale, 0.2f * scale,
-                   yaw, 0xFF00FF00, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    float chestX = pos.x + fwdX * (1.1f * scale);
+    float chestZ = pos.z + fwdZ * (1.1f * scale);
+    float chestY = pos.y + 5.2f * scale + bobY;
+    drawBox(chestX, chestY, chestZ, 0.85f * scale, 0.85f * scale, 0.25f * scale, yaw, 0xFF00FF00);
 
-    // 6. Attack Visual Effect (Energy Slash Arc)
+    // Transformation Aura
+    if (state == Game::PlayerState::TRANSFORMING) {
+        drawBox(pos.x, pos.y + 4.5f * scale, pos.z, 5.0f * scale, 8.5f * scale, 5.0f * scale,
+                time * 6.0f, 0xFF00FF66);
+    }
+
+    // 6. Dynamic Multi-Part Attack Visual Effect
     if (player.IsAttacking()) {
-        float slashDist = 3.5f * scale;
-        float slashX = pos.x - pSin * slashDist;
-        float slashZ = pos.z + pCos * slashDist;
-        float slashY = pos.y + 4.0f * scale;
+        bool heavy = (state == Game::PlayerState::ATTACK_HEAVY);
+        float slashDist = (heavy ? 4.8f : 3.6f) * scale;
+        float slashY = pos.y + 4.2f * scale;
+        u32 vfxOuter = heavy ? 0xFF00FF88 : 0xFFFFFFFF;
+        u32 vfxInner = heavy ? 0xFF00FFFF : 0xFF80FFFF;
+        if (form == Game::AlienForm::HEATBLAST) {
+            vfxOuter = 0xFF0055FF;
+            vfxInner = 0xFF00FFFF;
+        } else if (form == Game::AlienForm::XLR8) {
+            vfxOuter = 0xFFFFAA00;
+            vfxInner = 0xFFFFFFFF;
+        }
 
-        u32 vfxColor = (player.GetState() == Game::PlayerState::ATTACK_HEAVY) ? 0xFF00FFFF : 0xFFFFFFFF;
-        RasterizeBox3D(slashX, slashY, slashZ, 4.5f * scale, 0.4f * scale, 2.0f * scale,
-                       yaw + 0.4f, vfxColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        // Sweeping 3-segment arc in front of player
+        for (int s = -1; s <= 1; ++s) {
+            float arcAngle = yaw + s * 0.45f + std::sin(time * 24.0f) * 0.25f;
+            float ax = pos.x - std::sin(arcAngle) * slashDist;
+            float az = pos.z + std::cos(arcAngle) * slashDist;
+            drawBox(ax, slashY + s * 0.35f, az,
+                    (heavy ? 3.2f : 2.4f) * scale, 0.45f * scale, 1.5f * scale, arcAngle, vfxOuter);
+            drawBox(ax, slashY + s * 0.35f, az,
+                    (heavy ? 2.0f : 1.4f) * scale, 0.7f * scale, 0.8f * scale, arcAngle, vfxInner);
+        }
     }
 }
 
@@ -680,13 +790,47 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
     float focalLength = (PSP_SCREEN_WIDTH * 0.5f) / std::tan(fovRad * 0.5f);
     float centerX = PSP_SCREEN_WIDTH * 0.5f;
     float centerY = PSP_SCREEN_HEIGHT * 0.5f;
+    float time = SDL_GetTicks() * 0.001f;
 
     for (const auto& enemy : enemies) {
-        if (enemy.IsDead()) continue;
-
         const auto& pos = enemy.GetPosition();
         float yaw = enemy.GetYaw();
+
+        // Always render active laser bolts (even if drone just died)
+        for (const auto& bolt : enemy.GetLaserBolts()) {
+            if (!bolt.active) continue;
+            float boltYaw = std::atan2(-bolt.vel.x, bolt.vel.z);
+            RasterizeBox3D(bolt.pos.x, bolt.pos.y, bolt.pos.z, 0.9f, 0.9f, 2.6f,
+                           boltYaw, 0xFF0000FF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+            RasterizeBox3D(bolt.pos.x, bolt.pos.y, bolt.pos.z, 0.45f, 0.45f, 2.2f,
+                           boltYaw, 0xFF80FFFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        }
+
+        if (enemy.IsDead()) {
+            float t = enemy.GetStateTimer();
+            if (t > 0.0f) {
+                float progress = 1.0f - t; // 0 -> 1
+                float spread = progress * 10.0f;
+                float expSize = std::max(0.4f, 2.8f * t);
+                u32 fireCol = (progress < 0.4f) ? 0xFF00FFFF : 0xFF0055FF;
+                for (int k = 0; k < 5; ++k) {
+                    float a = k * 1.2566f + progress * 4.0f;
+                    float dx = std::cos(a) * spread;
+                    float dz = std::sin(a) * spread;
+                    float dy = 5.0f + progress * 4.0f - progress * progress * 6.0f;
+                    RasterizeBox3D(pos.x + dx, pos.y + dy, pos.z + dz,
+                                   expSize, expSize, expSize, a, (k % 2 == 0) ? fireCol : 0xFF444444,
+                                   camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+                }
+            }
+            continue;
+        }
+
         float hoverY = pos.y + 6.0f + enemy.GetHoverOffset();
+
+        // Ground shadow under drone
+        RasterizeBox3D(pos.x, pos.y + 0.15f, pos.z, 3.8f, 0.12f, 3.8f,
+                       yaw, 0xFF18141E, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
         u32 droneColor = enemy.IsFlashing() ? 0xFFFFFFFF : 0xFF4A4240; // Steel grey
         u32 eyeColor   = enemy.IsFlashing() ? 0xFFFFFFFF : 0xFF0000FF; // Vilgax Red eye
@@ -695,6 +839,10 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
         RasterizeBox3D(pos.x, hoverY, pos.z, 3.5f, 1.8f, 3.5f,
                        yaw, droneColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
+        // Spinning Top Rotor / Sensor Cap
+        RasterizeBox3D(pos.x, hoverY + 1.25f, pos.z, 2.2f, 0.45f, 0.7f,
+                       yaw + time * 8.0f, 0xFF282428, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+
         // Glowing Vilgax Red Eye / Sensor Dome
         float pCos = std::cos(yaw);
         float pSin = std::sin(yaw);
@@ -702,6 +850,8 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
         float eyeZ = pos.z + pCos * 1.9f;
         RasterizeBox3D(eyeX, hoverY, eyeZ, 1.2f, 0.9f, 0.6f,
                        yaw, eyeColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(eyeX, hoverY, eyeZ, 0.55f, 0.45f, 0.7f,
+                       yaw, 0xFF80CCFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
         // Side Weapon Pods
         float podL_X = pos.x - pCos * 2.3f;
@@ -736,13 +886,6 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
                     }
                 }
             }
-        }
-
-        // Render Active Laser Bolts
-        for (const auto& bolt : enemy.GetLaserBolts()) {
-            if (!bolt.active) continue;
-            RasterizeBox3D(bolt.pos.x, bolt.pos.y, bolt.pos.z, 0.8f, 0.8f, 2.0f,
-                           yaw, 0xFF0000FF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
         }
     }
 }

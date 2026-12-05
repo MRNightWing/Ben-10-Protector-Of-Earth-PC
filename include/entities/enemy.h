@@ -46,6 +46,7 @@ public:
     EnemyType GetType() const { return m_type; }
     bool IsDead() const { return m_state == EnemyState::DEAD; }
     float GetHoverOffset() const { return m_hoverOffset; }
+    float GetStateTimer() const { return m_stateTimer; }
     bool IsFlashing() const { return m_flashTimer > 0.0f; }
 
     const std::vector<LaserBolt>& GetLaserBolts() const { return m_laserBolts; }

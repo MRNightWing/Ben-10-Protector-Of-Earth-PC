@@ -108,6 +108,9 @@ void EnemyDrone::Update(float dt, Player& player) {
     if (m_state == EnemyState::DEAD) {
         // Drone falls and disintegrates
         m_position.y -= 25.0f * dt;
+        if (m_stateTimer > 0.0f) {
+            m_stateTimer = std::max(0.0f, m_stateTimer - dt);
+        }
         return;
     }
 
@@ -178,17 +181,20 @@ void EnemyDrone::Update(float dt, Player& player) {
     if (player.IsAttacking()) {
         float atkRadius = player.GetAttackRadius();
         if (dist <= atkRadius) {
-            // Check if player is facing drone (within ~110 degree cone)
+            float toEnemyX = (dist > 0.001f) ? (-dx / dist) : 0.0f;
+            float toEnemyZ = (dist > 0.001f) ? (-dz / dist) : 1.0f;
+
+            // Engine forward vector at yaw: (-sin(yaw), 0, cos(yaw))
             float pYaw = player.GetYaw();
-            float pForwardX = std::sin(pYaw);
+            float pForwardX = -std::sin(pYaw);
             float pForwardZ = std::cos(pYaw);
+            float dot = toEnemyX * pForwardX + toEnemyZ * pForwardZ;
 
-            float toEnemyX = dx / dist;
-            float toEnemyZ = dz / dist;
-            float dot = -toEnemyX * pForwardX + -toEnemyZ * pForwardZ; // Facing dot
-
-            if (dot > -0.6f) { // In front of player
-                Quantum::Vector3 knockDir = {-pForwardX, 0.2f, pForwardZ};
+            if (dist < 4.5f || dot > -0.35f) { // Close overlap or in front cone
+                Quantum::Vector3 knockDir = {toEnemyX, 0.25f, toEnemyZ};
+                if (dist <= 0.001f) {
+                    knockDir = {pForwardX, 0.25f, pForwardZ};
+                }
                 TakeDamage(player.GetAttackDamage(), knockDir);
             }
         }
