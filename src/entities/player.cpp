@@ -131,7 +131,7 @@ void Player::Heal(float amount) {
     m_health = std::min(m_maxHealth, m_health + amount);
 }
 
-void Player::Update(float dt, const SceCtrlData& pad) {
+void Player::Update(float dt, const SceCtrlData& pad, float cameraYaw, float groundHeight) {
     uint32_t pressed = pad.Buttons & ~m_lastButtons;
     m_lastButtons = pad.Buttons;
 
@@ -185,12 +185,20 @@ void Player::Update(float dt, const SceCtrlData& pad) {
         inputLen = 1.0f;
     }
 
-    // Movement calculation
+    // Camera-relative movement calculation
     float speed = GetMoveSpeed();
     if (inputLen > 0.05f) {
-        m_velocity.x = inputX * speed;
-        m_velocity.z = inputZ * speed;
-        m_yaw = std::atan2(inputX, inputZ); // Face movement direction
+        float inputForward = -inputZ; // W / Up gives inputZ = -1 -> forward +1
+        float inputRight   = inputX;
+        float cosYaw = std::cos(cameraYaw);
+        float sinYaw = std::sin(cameraYaw);
+
+        float moveX = inputRight * cosYaw + inputForward * sinYaw;
+        float moveZ = -inputRight * sinYaw + inputForward * cosYaw;
+
+        m_velocity.x = moveX * speed;
+        m_velocity.z = moveZ * speed;
+        m_yaw = std::atan2(moveX, moveZ); // Face movement direction
 
         if (m_isGrounded && m_state != PlayerState::ATTACK_LIGHT && m_state != PlayerState::ATTACK_HEAVY) {
             m_state = PlayerState::RUNNING;
@@ -240,8 +248,7 @@ void Player::Update(float dt, const SceCtrlData& pad) {
     m_position.y += m_velocity.y * dt;
     m_position.z += m_velocity.z * dt;
 
-    // Floor collision clamp (Canyon Lookout terrain ground level ~ -39.94f)
-    const float groundHeight = -39.94f;
+    // Floor collision clamp using sampled level terrain height
     if (m_position.y <= groundHeight) {
         m_position.y = groundHeight;
         m_velocity.y = 0.0f;
@@ -249,6 +256,8 @@ void Player::Update(float dt, const SceCtrlData& pad) {
         if (m_state == PlayerState::FALLING) {
             m_state = (inputLen > 0.05f) ? PlayerState::RUNNING : PlayerState::IDLE;
         }
+    } else if (m_position.y > groundHeight + 0.5f && m_isGrounded) {
+        m_isGrounded = false;
     }
 
     // Canyon Lookout boundary clamp

@@ -65,4 +65,10 @@ struct LevelMap {
 // Parser API
 bool ParseR4M(const std::string& filepath, LevelMap& outMap);
 
+// Terrain & Camera Collision Queries
+bool SampleGroundHeight(const LevelMap& map, float x, float z, float refY, float& outY);
+float ClipCameraRay(const LevelMap& map,
+                    float targetX, float targetY, float targetZ,
+                    float camX, float camY, float camZ);
+
 } // namespace Quantum

@@ -7,6 +7,10 @@ static int g_SamplingMode = PSP_CTRL_MODE_ANALOG;
 static int g_SamplingCycle = 0;
 static SceCtrlData g_CurrentPadState = { 0, 0, 128, 128, {0} };
 static SDL_GameController* g_GameController = nullptr;
+static float g_MouseDx = 0.0f;
+static float g_MouseDy = 0.0f;
+static float g_MouseWheel = 0.0f;
+static bool  g_MouseCaptured = false;
 
 extern "C" {
 
@@ -89,6 +93,11 @@ void HAL_UpdateInputState() {
         ly = (u8)(128 + stick_y);
     }
 
+    // 1b. Mouse buttons (PC Combat: Left Click = Light Attack, Right Click = Heavy Attack)
+    Uint32 mouseMask = SDL_GetMouseState(nullptr, nullptr);
+    if (mouseMask & SDL_BUTTON(SDL_BUTTON_LEFT))  buttons |= PSP_CTRL_SQUARE;
+    if (mouseMask & SDL_BUTTON(SDL_BUTTON_RIGHT)) buttons |= PSP_CTRL_TRIANGLE;
+
     // 2. Physical Gamepad mapping (if connected)
     if (g_GameController && SDL_GameControllerGetAttached(g_GameController)) {
         if (SDL_GameControllerGetButton(g_GameController, SDL_CONTROLLER_BUTTON_DPAD_UP))    buttons |= PSP_CTRL_UP;
@@ -121,4 +130,35 @@ void HAL_UpdateInputState() {
     g_CurrentPadState.Buttons = buttons;
     g_CurrentPadState.Lx = lx;
     g_CurrentPadState.Ly = ly;
+}
+
+void HAL_AddMouseDelta(float dx, float dy) {
+    g_MouseDx += dx;
+    g_MouseDy += dy;
+}
+
+void HAL_AddMouseWheel(float delta) {
+    g_MouseWheel += delta;
+}
+
+void HAL_ConsumeMouseDelta(float& outDx, float& outDy) {
+    outDx = g_MouseDx;
+    outDy = g_MouseDy;
+    g_MouseDx = 0.0f;
+    g_MouseDy = 0.0f;
+}
+
+float HAL_ConsumeMouseWheel() {
+    float w = g_MouseWheel;
+    g_MouseWheel = 0.0f;
+    return w;
+}
+
+void HAL_SetMouseCaptured(bool captured) {
+    g_MouseCaptured = captured;
+    SDL_SetRelativeMouseMode(captured ? SDL_TRUE : SDL_FALSE);
+}
+
+bool HAL_IsMouseCaptured() {
+    return g_MouseCaptured;
 }

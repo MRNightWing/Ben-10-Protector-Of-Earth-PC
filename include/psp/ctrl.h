@@ -46,6 +46,12 @@ void Input_PollController();
 
 // Internal HAL helpers
 void HAL_UpdateInputState();
+void HAL_AddMouseDelta(float dx, float dy);
+void HAL_AddMouseWheel(float delta);
+void HAL_ConsumeMouseDelta(float& outDx, float& outDy);
+float HAL_ConsumeMouseWheel();
+void HAL_SetMouseCaptured(bool captured);
+bool HAL_IsMouseCaptured();
 
 #ifdef __cplusplus
 }

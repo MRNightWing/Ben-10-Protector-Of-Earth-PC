@@ -145,8 +145,30 @@ void Engine::Tick(float dt) {
         m_Running = false;
     }
 
-    // Update Player (Ben 10) Physics, Input, and Omnitrix State
-    m_Player.Update(dt, pad);
+    // PC Mouse Orbit Camera Input (Mouse Look + Scroll Zoom)
+    float mdx = 0.0f, mdy = 0.0f;
+    HAL_ConsumeMouseDelta(mdx, mdy);
+    m_CamYaw += mdx * 0.0045f;
+    m_CamPitch = std::clamp(m_CamPitch + mdy * 0.0035f, 0.05f, 1.10f);
+
+    float wheel = HAL_ConsumeMouseWheel();
+    if (std::abs(wheel) > 0.01f) {
+        m_CamDist = std::clamp(m_CamDist - wheel * 5.0f, 22.0f, 110.0f);
+    }
+
+    // Sample terrain height beneath Ben 10
+    const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
+    float groundHeight = -39.94f;
+    if (map) {
+        const auto& curPos = m_Player.GetPosition();
+        float sampledY = groundHeight;
+        if (Quantum::SampleGroundHeight(*map, curPos.x, curPos.z, curPos.y, sampledY)) {
+            groundHeight = sampledY;
+        }
+    }
+
+    // Update Player (Ben 10) Physics, Camera-Relative Input, and Omnitrix State
+    m_Player.Update(dt, pad, m_CamYaw, groundHeight);
 
     // Update Enemies (Vilgax Drones AI, Combat, Lasers)
     int aliveDrones = 0;
@@ -182,27 +204,45 @@ void Engine::Tick(float dt) {
         m_LevelCompleteTimer -= dt;
     }
 
-    // Smooth Third-Person Chase Camera
+    // Smooth Third-Person Orbit Camera with Level Raycast Clipping
     const auto& pPos = m_Player.GetPosition();
-    float pYaw = m_Player.GetYaw();
+    float targetX = pPos.x;
+    float targetY = pPos.y + 8.0f;
+    float targetZ = pPos.z;
 
-    const float chaseDist = 55.0f;
-    const float chaseHeight = 28.0f;
-    float targetCamX = pPos.x - std::sin(pYaw) * chaseDist;
-    float targetCamZ = pPos.z - std::cos(pYaw) * chaseDist;
-    float targetCamY = pPos.y + chaseHeight;
+    float horizDist = m_CamDist * std::cos(m_CamPitch);
+    float vertDist  = m_CamDist * std::sin(m_CamPitch);
+    float desiredCamX = targetX - std::sin(m_CamYaw) * horizDist;
+    float desiredCamZ = targetZ - std::cos(m_CamYaw) * horizDist;
+    float desiredCamY = targetY + vertDist;
 
-    // Smooth camera lag
-    float followSpeed = 6.0f;
-    m_Camera.x += (targetCamX - m_Camera.x) * followSpeed * dt;
-    m_Camera.y += (targetCamY - m_Camera.y) * followSpeed * dt;
-    m_Camera.z += (targetCamZ - m_Camera.z) * followSpeed * dt;
+    if (map) {
+        float clipT = Quantum::ClipCameraRay(*map, targetX, targetY, targetZ,
+                                             desiredCamX, desiredCamY, desiredCamZ);
+        desiredCamX = targetX + (desiredCamX - targetX) * clipT;
+        desiredCamY = targetY + (desiredCamY - targetY) * clipT;
+        desiredCamZ = targetZ + (desiredCamZ - targetZ) * clipT;
+
+        float camGroundY = -39.94f;
+        if (Quantum::SampleGroundHeight(*map, desiredCamX, desiredCamZ, desiredCamY, camGroundY)) {
+            if (desiredCamY < camGroundY + 6.0f) {
+                desiredCamY = camGroundY + 6.0f;
+            }
+        }
+    }
+
+    float followSpeed = std::min(1.0f, 10.0f * dt);
+    m_Camera.x += (desiredCamX - m_Camera.x) * followSpeed;
+    m_Camera.y += (desiredCamY - m_Camera.y) * followSpeed;
+    m_Camera.z += (desiredCamZ - m_Camera.z) * followSpeed;
 
     // Camera look angle (faces Ben)
-    float dx = pPos.x - m_Camera.x;
-    float dz = pPos.z - m_Camera.z;
+    float dx = targetX - m_Camera.x;
+    float dz = targetZ - m_Camera.z;
+    float dy = targetY - m_Camera.y;
+    float xzDist = std::sqrt(dx * dx + dz * dz);
     m_Camera.yaw = std::atan2(dx, dz);
-    m_Camera.pitch = 0.22f;
+    m_Camera.pitch = std::clamp(std::atan2(-dy, std::max(1.0f, xzDist)), -0.35f, 1.15f);
 
     // Test mode simulated movement
     if (m_TestMode) {

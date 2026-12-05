@@ -31,7 +31,7 @@ public:
     ~Player() = default;
 
     void Reset(const Quantum::Vector3& spawnPos);
-    void Update(float dt, const SceCtrlData& pad);
+    void Update(float dt, const SceCtrlData& pad, float cameraYaw = 0.0f, float groundHeight = -39.94f);
 
     // Getters
     const Quantum::Vector3& GetPosition() const { return m_position; }

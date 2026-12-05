@@ -248,4 +248,115 @@ bool ParseR4M(const std::string& filepath, LevelMap& outMap) {
     return true;
 }
 
+bool SampleGroundHeight(const LevelMap& map, float x, float z, float refY, float& outY) {
+    bool found = false;
+    float bestY = -1e9f;
+
+    for (const auto& mesh : map.meshes) {
+        if (mesh.minBounds.x <= mesh.maxBounds.x) {
+            if (x < mesh.minBounds.x - 1.0f || x > mesh.maxBounds.x + 1.0f ||
+                z < mesh.minBounds.z - 1.0f || z > mesh.maxBounds.z + 1.0f) {
+                continue;
+            }
+        }
+
+        for (const auto& tri : mesh.triangles) {
+            if (tri.v0 >= mesh.vertices.size() || tri.v1 >= mesh.vertices.size() || tri.v2 >= mesh.vertices.size())
+                continue;
+
+            const auto& p0 = mesh.vertices[tri.v0].pos;
+            const auto& p1 = mesh.vertices[tri.v1].pos;
+            const auto& p2 = mesh.vertices[tri.v2].pos;
+
+            float denom = (p1.z - p2.z) * (p0.x - p2.x) + (p2.x - p1.x) * (p0.z - p2.z);
+            if (std::abs(denom) < 0.0001f) continue;
+
+            float invDenom = 1.0f / denom;
+            float l0 = ((p1.z - p2.z) * (x - p2.x) + (p2.x - p1.x) * (z - p2.z)) * invDenom;
+            float l1 = ((p2.z - p0.z) * (x - p2.x) + (p0.x - p2.x) * (z - p2.z)) * invDenom;
+            float l2 = 1.0f - l0 - l1;
+
+            if (l0 >= -0.01f && l1 >= -0.01f && l2 >= -0.01f) {
+                // Check walkable slope
+                Vector3 e1 = p1 - p0;
+                Vector3 e2 = p2 - p0;
+                float ny = e1.z * e2.x - e1.x * e2.z;
+                float nx = e1.y * e2.z - e1.z * e2.y;
+                float nz = e1.x * e2.y - e1.y * e2.x;
+                float nlen = std::sqrt(nx * nx + ny * ny + nz * nz);
+                if (nlen < 0.0001f || std::abs(ny) / nlen < 0.35f) continue;
+
+                float y = l0 * p0.y + l1 * p1.y + l2 * p2.y;
+                if (y <= refY + 12.0f && y > bestY) {
+                    bestY = y;
+                    found = true;
+                }
+            }
+        }
+    }
+
+    if (found) outY = bestY;
+    return found;
+}
+
+float ClipCameraRay(const LevelMap& map,
+                    float targetX, float targetY, float targetZ,
+                    float camX, float camY, float camZ) {
+    float dx = camX - targetX;
+    float dy = camY - targetY;
+    float dz = camZ - targetZ;
+    float bestT = 1.0f;
+
+    float minRayX = std::min(targetX, camX) - 1.0f;
+    float maxRayX = std::max(targetX, camX) + 1.0f;
+    float minRayZ = std::min(targetZ, camZ) - 1.0f;
+    float maxRayZ = std::max(targetZ, camZ) + 1.0f;
+
+    for (const auto& mesh : map.meshes) {
+        if (mesh.minBounds.x <= mesh.maxBounds.x) {
+            if (maxRayX < mesh.minBounds.x || minRayX > mesh.maxBounds.x ||
+                maxRayZ < mesh.minBounds.z || minRayZ > mesh.maxBounds.z) {
+                continue;
+            }
+        }
+
+        for (const auto& tri : mesh.triangles) {
+            if (tri.v0 >= mesh.vertices.size() || tri.v1 >= mesh.vertices.size() || tri.v2 >= mesh.vertices.size())
+                continue;
+
+            const auto& v0 = mesh.vertices[tri.v0].pos;
+            const auto& v1 = mesh.vertices[tri.v1].pos;
+            const auto& v2 = mesh.vertices[tri.v2].pos;
+
+            // Moller-Trumbore ray-triangle intersection (t in [0.05, bestT])
+            Vector3 e1 = v1 - v0;
+            Vector3 e2 = v2 - v0;
+            float px = dy * e2.z - dz * e2.y;
+            float py = dz * e2.x - dx * e2.z;
+            float pz = dx * e2.y - dy * e2.x;
+            float det = e1.x * px + e1.y * py + e1.z * pz;
+            if (std::abs(det) < 1e-5f) continue;
+
+            float invDet = 1.0f / det;
+            Vector3 tvec = {targetX - v0.x, targetY - v0.y, targetZ - v0.z};
+            float u = (tvec.x * px + tvec.y * py + tvec.z * pz) * invDet;
+            if (u < 0.0f || u > 1.0f) continue;
+
+            float qx = tvec.y * e1.z - tvec.z * e1.y;
+            float qy = tvec.z * e1.x - tvec.x * e1.z;
+            float qz = tvec.x * e1.y - tvec.y * e1.x;
+            float v = (dx * qx + dy * qy + dz * qz) * invDet;
+            if (v < 0.0f || u + v > 1.0f) continue;
+
+            float t = (e2.x * qx + e2.y * qy + e2.z * qz) * invDet;
+            if (t > 0.08f && t < bestT) {
+                bestT = t;
+            }
+        }
+    }
+
+    // Pull slightly in front of hit surface
+    return std::max(0.18f, bestT * 0.88f);
+}
+
 } // namespace Quantum

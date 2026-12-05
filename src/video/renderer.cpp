@@ -126,12 +126,32 @@ bool HAL_PollWindowEvents() {
         }
         if (event.type == SDL_KEYDOWN) {
             if (event.key.keysym.sym == SDLK_ESCAPE) {
-                return false;
+                if (HAL_IsMouseCaptured()) {
+                    HAL_SetMouseCaptured(false);
+                } else {
+                    return false;
+                }
             }
             if (event.key.keysym.sym == SDLK_v) {
                 g_WireframeMode = !g_WireframeMode;
                 printf("[Renderer] Wireframe mode: %s\n", g_WireframeMode ? "ENABLED" : "DISABLED (Solid Shading)");
             }
+            if (event.key.keysym.sym == SDLK_m) {
+                HAL_SetMouseCaptured(!HAL_IsMouseCaptured());
+            }
+        }
+        if (event.type == SDL_MOUSEBUTTONDOWN) {
+            if (event.button.button == SDL_BUTTON_LEFT && !HAL_IsMouseCaptured()) {
+                HAL_SetMouseCaptured(true);
+            }
+        }
+        if (event.type == SDL_MOUSEMOTION) {
+            if (HAL_IsMouseCaptured() || (event.motion.state & SDL_BUTTON_RMASK)) {
+                HAL_AddMouseDelta((float)event.motion.xrel, (float)event.motion.yrel);
+            }
+        }
+        if (event.type == SDL_MOUSEWHEEL) {
+            HAL_AddMouseWheel((float)event.wheel.y);
         }
     }
     return true;
@@ -385,7 +405,7 @@ void HAL_Render3DMap(const Quantum::LevelMap& map, const Camera3D& camera, bool 
             float cz = ry * sinPitch + rz * cosPitch;
             float cx = rx;
 
-            if (cz > 0.5f) {
+            if (cz > 2.5f) {
                 float invZ = 1.0f / cz;
                 screenVerts[i].sx = centerX + cx * focalLength * invZ;
                 screenVerts[i].sy = centerY - cy * focalLength * invZ;
@@ -436,10 +456,21 @@ void HAL_Render3DMap(const Quantum::LevelMap& map, const Camera3D& camera, bool 
                 float intensity = std::clamp(0.40f + 0.60f * dot, 0.25f, 1.0f);
 
                 u32 baseColor = mesh.meshColor;
+                float rF = ((baseColor) & 0xFF) * intensity;
+                float gF = ((baseColor >> 8) & 0xFF) * intensity;
+                float bF = ((baseColor >> 16) & 0xFF) * intensity;
+
+                // Distance fog toward Canyon Twilight (RGB: 50, 38, 56) for depth clarity
+                float avgZ = (sv0.sz + sv1.sz + sv2.sz) / 3.0f;
+                float fog = std::clamp((avgZ - 60.0f) / 340.0f, 0.0f, 0.72f);
+                rF = rF * (1.0f - fog) + 50.0f * fog;
+                gF = gF * (1.0f - fog) + 38.0f * fog;
+                bF = bF * (1.0f - fog) + 56.0f * fog;
+
                 u8 a = (baseColor >> 24) & 0xFF;
-                u8 b = static_cast<u8>(std::clamp(((baseColor >> 16) & 0xFF) * intensity, 0.0f, 255.0f));
-                u8 g = static_cast<u8>(std::clamp(((baseColor >> 8) & 0xFF) * intensity, 0.0f, 255.0f));
-                u8 r = static_cast<u8>(std::clamp(((baseColor) & 0xFF) * intensity, 0.0f, 255.0f));
+                u8 b = static_cast<u8>(std::clamp(bF, 0.0f, 255.0f));
+                u8 g = static_cast<u8>(std::clamp(gF, 0.0f, 255.0f));
+                u8 r = static_cast<u8>(std::clamp(rF, 0.0f, 255.0f));
                 u32 shadedColor = (a << 24) | (b << 16) | (g << 8) | r;
 
                 RasterizeTriangle3D(sv0, sv1, sv2, shadedColor);
