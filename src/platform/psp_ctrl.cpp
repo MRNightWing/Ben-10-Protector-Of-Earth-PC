@@ -98,21 +98,25 @@ void HAL_UpdateInputState() {
     if (mouseMask & SDL_BUTTON(SDL_BUTTON_LEFT))  buttons |= PSP_CTRL_SQUARE;
     if (mouseMask & SDL_BUTTON(SDL_BUTTON_RIGHT)) buttons |= PSP_CTRL_TRIANGLE;
 
-    // 1c. PC Utility Hotkeys (Edge-triggered: C = Camera Mode, P = Pause, R = Restart)
+    // 1c. PC Utility Hotkeys (Edge-triggered: C = Camera Mode, P = Pause, R = Restart, M = Mute)
     if (keystate) {
-        static bool prevC = false, prevP = false, prevR = false;
+        static bool prevC = false, prevP = false, prevR = false, prevM = false;
         bool curC = keystate[SDL_SCANCODE_C] != 0;
         bool curP = keystate[SDL_SCANCODE_P] != 0;
         bool curR = keystate[SDL_SCANCODE_R] != 0;
+        bool curM = keystate[SDL_SCANCODE_M] != 0;
         extern bool g_CamTogglePressed;
         extern bool g_PausePressed;
         extern bool g_RestartPressed;
+        extern bool g_MutePressed;
         if (curC && !prevC) g_CamTogglePressed = true;
         if (curP && !prevP) g_PausePressed = true;
         if (curR && !prevR) g_RestartPressed = true;
+        if (curM && !prevM) g_MutePressed = true;
         prevC = curC;
         prevP = curP;
         prevR = curR;
+        prevM = curM;
     }
 
     // 2. Physical Gamepad mapping (if connected)
@@ -183,6 +187,7 @@ bool HAL_IsMouseCaptured() {
 bool g_CamTogglePressed = false;
 bool g_PausePressed = false;
 bool g_RestartPressed = false;
+bool g_MutePressed = false;
 
 bool HAL_ConsumeCameraTogglePressed() {
     bool v = g_CamTogglePressed;
@@ -199,5 +204,11 @@ bool HAL_ConsumePausePressed() {
 bool HAL_ConsumeRestartPressed() {
     bool v = g_RestartPressed;
     g_RestartPressed = false;
+    return v;
+}
+
+bool HAL_ConsumeMutePressed() {
+    bool v = g_MutePressed;
+    g_MutePressed = false;
     return v;
 }

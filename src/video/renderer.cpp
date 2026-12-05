@@ -937,6 +937,45 @@ void HAL_RenderExitPortal(const Quantum::Vector3& pos, float time, const Camera3
     }
 }
 
+void HAL_RenderProjectiles(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera) {
+    if (positions.empty()) return;
+    float cosYaw = std::cos(camera.yaw);
+    float sinYaw = std::sin(camera.yaw);
+    float cosPitch = std::cos(camera.pitch);
+    float sinPitch = std::sin(camera.pitch);
+    float fovRad = camera.fov * (3.14159265f / 180.0f);
+    float focalLength = (PSP_SCREEN_WIDTH * 0.5f) / std::tan(fovRad * 0.5f);
+    float centerX = PSP_SCREEN_WIDTH * 0.5f;
+    float centerY = PSP_SCREEN_HEIGHT * 0.5f;
+
+    for (const auto& pos : positions) {
+        RasterizeBox3D(pos.x, pos.y, pos.z, 2.2f, 2.2f, 2.2f,
+                       time * 8.0f, 0xFF0055FF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(pos.x, pos.y, pos.z, 1.3f, 1.3f, 1.3f,
+                       -time * 10.0f, 0xFF00CCFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    }
+}
+
+void HAL_RenderOrbs(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera) {
+    if (positions.empty()) return;
+    float cosYaw = std::cos(camera.yaw);
+    float sinYaw = std::sin(camera.yaw);
+    float cosPitch = std::cos(camera.pitch);
+    float sinPitch = std::sin(camera.pitch);
+    float fovRad = camera.fov * (3.14159265f / 180.0f);
+    float focalLength = (PSP_SCREEN_WIDTH * 0.5f) / std::tan(fovRad * 0.5f);
+    float centerX = PSP_SCREEN_WIDTH * 0.5f;
+    float centerY = PSP_SCREEN_HEIGHT * 0.5f;
+
+    for (size_t i = 0; i < positions.size(); ++i) {
+        const auto& pos = positions[i];
+        float bob = std::sin(time * 5.0f + static_cast<float>(i) * 1.3f) * 0.6f;
+        RasterizeBox3D(pos.x, pos.y + bob, pos.z, 1.6f, 1.6f, 1.6f,
+                       time * 3.5f + static_cast<float>(i), 0xFF00FF7F,
+                       camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    }
+}
+
 void HAL_RenderHUD(const Game::Player& player) {
     // 1. Health Bar (Top Left)
     int hpX = 10;
@@ -1002,5 +1041,5 @@ void HAL_RenderHUD(const Game::Player& player) {
     HAL_DrawString(omX, omY + 10, statusBuf, player.GetFormPrimaryColor());
 
     // 3. Controls Legend (Bottom)
-    HAL_DrawString(10, PSP_SCREEN_HEIGHT - 12, "WASD:MOVE SPACE:JUMP LMB:HIT RMB:SMASH Q/E:ALIEN C:CAM P:PAUSE R:RETRY", 0xFFAAAAAA);
+    HAL_DrawString(10, PSP_SCREEN_HEIGHT - 12, "WASD:MOVE SPACE:JUMP LMB:HIT RMB:SKILL Q/E:ALIEN C:CAM M:MUTE P:PAUSE R:RETRY", 0xFFAAAAAA);
 }

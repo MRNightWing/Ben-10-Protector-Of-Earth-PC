@@ -55,6 +55,7 @@ bool HAL_IsMouseCaptured();
 bool HAL_ConsumeCameraTogglePressed();
 bool HAL_ConsumePausePressed();
 bool HAL_ConsumeRestartPressed();
+bool HAL_ConsumeMutePressed();
 
 #ifdef __cplusplus
 }

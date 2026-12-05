@@ -231,6 +231,14 @@ void Player::Update(float dt, const SceCtrlData& pad, float cameraYaw, float gro
     } else if ((pressed & PSP_CTRL_TRIANGLE) && m_state != PlayerState::ATTACK_HEAVY) {
         m_state = PlayerState::ATTACK_HEAVY;
         m_stateTimer = 0.6f;
+        m_specialTriggered = true;
+        if (m_currentForm == AlienForm::XLR8) {
+            m_velocity.x += std::sin(m_yaw) * 95.0f;
+            m_velocity.z += std::cos(m_yaw) * 95.0f;
+        } else if (m_currentForm == AlienForm::CANNONBOLT) {
+            m_velocity.x += std::sin(m_yaw) * 75.0f;
+            m_velocity.z += std::cos(m_yaw) * 75.0f;
+        }
         Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PLAYER_SMASH);
     }
 
@@ -263,6 +271,16 @@ void Player::Update(float dt, const SceCtrlData& pad, float cameraYaw, float gro
     // Canyon Lookout boundary clamp
     m_position.x = std::clamp(m_position.x, -380.0f, 225.0f);
     m_position.z = std::clamp(m_position.z, -430.0f, 430.0f);
+}
+
+void Player::AddOmnitrixCharge(float amount) {
+    m_omnitrixCharge = std::min(100.0f, m_omnitrixCharge + amount);
+}
+
+bool Player::ConsumeSpecialTriggered() {
+    bool triggered = m_specialTriggered;
+    m_specialTriggered = false;
+    return triggered;
 }
 
 } // namespace Game

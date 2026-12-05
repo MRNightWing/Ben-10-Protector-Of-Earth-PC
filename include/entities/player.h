@@ -55,6 +55,8 @@ public:
     void CycleAlien(int direction);
     void TakeDamage(float amount);
     void Heal(float amount);
+    void AddOmnitrixCharge(float amount);
+    bool ConsumeSpecialTriggered();
 
     void SetPosition(const Quantum::Vector3& pos) { m_position = pos; }
 
@@ -73,6 +75,7 @@ private:
 
     float m_stateTimer;
     uint32_t m_lastButtons;
+    bool m_specialTriggered = false;
 
     float GetMoveSpeed() const;
     float GetJumpForce() const;

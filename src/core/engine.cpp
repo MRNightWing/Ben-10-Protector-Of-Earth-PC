@@ -138,6 +138,11 @@ void Engine::Tick(float dt) {
         ResetStage();
         printf("[Engine] Stage restarted!\n");
     }
+    if (HAL_ConsumeMutePressed()) {
+        bool nextMusic = !Audio::AudioEngine::Instance().IsMusicEnabled();
+        Audio::AudioEngine::Instance().SetMusicEnabled(nextMusic);
+        printf("[Engine] BGM %s\n", nextMusic ? "Enabled" : "Muted");
+    }
 
     // PC Mouse Orbit Camera Input (Mouse Look + Scroll Zoom)
     float mdx = 0.0f, mdy = 0.0f;
@@ -167,12 +172,142 @@ void Engine::Tick(float dt) {
         // Update Player (Ben 10) Physics, Camera-Relative Input, and Omnitrix State
         m_Player.Update(dt, pad, m_CamYaw, groundHeight);
 
+        // Handle Alien Signature Special Moves (RMB / Triangle)
+        if (m_Player.ConsumeSpecialTriggered()) {
+            const auto form = m_Player.GetCurrentForm();
+            const auto& pPos = m_Player.GetPosition();
+            float yaw = m_Player.GetYaw();
+            if (form == Game::AlienForm::HEATBLAST) {
+                PlayerProjectile proj;
+                proj.pos = {pPos.x + std::sin(yaw) * 4.0f, pPos.y + 6.0f, pPos.z + std::cos(yaw) * 4.0f};
+                proj.vel = {std::sin(yaw) * 115.0f, 0.0f, std::cos(yaw) * 115.0f};
+                proj.life = 1.6f;
+                proj.damage = 35.0f;
+                m_Projectiles.push_back(proj);
+                m_CameraShake = std::max(m_CameraShake, 0.45f);
+            } else if (form == Game::AlienForm::FOUR_ARMS) {
+                m_CameraShake = std::max(m_CameraShake, 1.3f);
+            } else if (form == Game::AlienForm::XLR8 || form == Game::AlienForm::CANNONBOLT) {
+                m_CameraShake = std::max(m_CameraShake, 0.7f);
+            }
+        }
+
+        auto spawnOrbs = [&](const Quantum::Vector3& ePos) {
+            for (int k = 0; k < 2; ++k) {
+                float angle = static_cast<float>(k) * 3.14159f + m_GameTime;
+                EnergyOrb orb;
+                orb.pos = {ePos.x, ePos.y + 3.0f, ePos.z};
+                orb.vel = {std::cos(angle) * 14.0f, 18.0f, std::sin(angle) * 14.0f};
+                orb.life = 22.0f;
+                m_Orbs.push_back(orb);
+            }
+        };
+
         // Update Enemies (Vilgax Drones AI, Combat, Lasers)
         int aliveDrones = 0;
-        for (auto& enemy : m_Enemies) {
+        for (size_t i = 0; i < m_Enemies.size(); ++i) {
+            auto& enemy = m_Enemies[i];
+            bool wasDead = enemy.IsDead();
+            float prevHp = enemy.GetHealth();
             enemy.Update(dt, m_Player);
+
+            if (enemy.GetHealth() < prevHp) {
+                m_ComboCount++;
+                m_ComboTimer = 3.5f;
+                m_CameraShake = std::max(m_CameraShake, 0.5f);
+            }
+            if (!wasDead && enemy.IsDead()) {
+                m_CameraShake = std::max(m_CameraShake, 1.5f);
+                spawnOrbs(enemy.GetPosition());
+            }
             if (!enemy.IsDead()) aliveDrones++;
         }
+
+        // Update Player Projectiles (Heatblast Fireballs)
+        for (size_t i = 0; i < m_Projectiles.size(); ) {
+            auto& p = m_Projectiles[i];
+            p.pos.x += p.vel.x * dt;
+            p.pos.y += p.vel.y * dt;
+            p.pos.z += p.vel.z * dt;
+            p.life -= dt;
+
+            bool hit = false;
+            for (auto& enemy : m_Enemies) {
+                if (enemy.IsDead()) continue;
+                const auto& ePos = enemy.GetPosition();
+                float dx = p.pos.x - ePos.x;
+                float dy = p.pos.y - (ePos.y + 5.0f);
+                float dz = p.pos.z - ePos.z;
+                if (dx * dx + dy * dy + dz * dz < 8.5f * 8.5f) {
+                    bool wasDead = enemy.IsDead();
+                    float vLen = std::sqrt(p.vel.x * p.vel.x + p.vel.z * p.vel.z);
+                    Quantum::Vector3 kbDir = (vLen > 0.01f) ? Quantum::Vector3{p.vel.x / vLen, 0.0f, p.vel.z / vLen} : Quantum::Vector3{0.0f, 0.0f, 1.0f};
+                    enemy.TakeDamage(p.damage, kbDir);
+                    m_ComboCount++;
+                    m_ComboTimer = 3.5f;
+                    m_CameraShake = std::max(m_CameraShake, 1.1f);
+                    if (!wasDead && enemy.IsDead()) {
+                        spawnOrbs(ePos);
+                    }
+                    hit = true;
+                    break;
+                }
+            }
+            if (hit || p.life <= 0.0f) {
+                m_Projectiles.erase(m_Projectiles.begin() + i);
+            } else {
+                ++i;
+            }
+        }
+
+        // Update Omnitrix / Health Orbs
+        const auto& playerPos = m_Player.GetPosition();
+        for (size_t i = 0; i < m_Orbs.size(); ) {
+            auto& orb = m_Orbs[i];
+            orb.life -= dt;
+            orb.vel.y -= 38.0f * dt;
+            orb.pos.x += orb.vel.x * dt;
+            orb.pos.y += orb.vel.y * dt;
+            orb.pos.z += orb.vel.z * dt;
+
+            float orbGround = groundHeight;
+            if (map) {
+                Quantum::SampleGroundHeight(*map, orb.pos.x, orb.pos.z, orb.pos.y + 4.0f, orbGround);
+            }
+            if (orb.pos.y < orbGround + 1.5f) {
+                orb.pos.y = orbGround + 1.5f;
+                orb.vel.y = 0.0f;
+                orb.vel.x *= 0.85f;
+                orb.vel.z *= 0.85f;
+            }
+
+            float dx = playerPos.x - orb.pos.x;
+            float dy = (playerPos.y + 4.0f) - orb.pos.y;
+            float dz = playerPos.z - orb.pos.z;
+            float distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq < 26.0f * 26.0f && distSq > 0.01f) {
+                float dist = std::sqrt(distSq);
+                orb.pos.x += (dx / dist) * 55.0f * dt;
+                orb.pos.y += (dy / dist) * 55.0f * dt;
+                orb.pos.z += (dz / dist) * 55.0f * dt;
+            }
+            if (distSq < 6.5f * 6.5f) {
+                m_Player.Heal(12.0f);
+                m_Player.AddOmnitrixCharge(15.0f);
+                Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
+                m_Orbs.erase(m_Orbs.begin() + i);
+            } else if (orb.life <= 0.0f) {
+                m_Orbs.erase(m_Orbs.begin() + i);
+            } else {
+                ++i;
+            }
+        }
+
+        if (m_ComboTimer > 0.0f) {
+            m_ComboTimer -= dt;
+            if (m_ComboTimer <= 0.0f) m_ComboCount = 0;
+        }
+        m_CameraShake = std::max(0.0f, m_CameraShake - dt * 4.5f);
 
         // Level progression trigger: Activate Canyon Exit Portal when all drones are defeated
         if (aliveDrones == 0 && !m_PortalActive) {
@@ -236,6 +371,11 @@ void Engine::Tick(float dt) {
     m_Camera.y += (desiredCamY - m_Camera.y) * followSpeed;
     m_Camera.z += (desiredCamZ - m_Camera.z) * followSpeed;
 
+    if (m_CameraShake > 0.01f) {
+        m_Camera.x += std::sin(m_GameTime * 55.0f) * m_CameraShake;
+        m_Camera.y += std::cos(m_GameTime * 63.0f) * m_CameraShake * 0.7f;
+    }
+
     // Camera look angle (faces Ben)
     float dx = targetX - m_Camera.x;
     float dz = targetZ - m_Camera.z;
@@ -263,8 +403,20 @@ void Engine::Render() {
         HAL_Render3DMap(*map, m_Camera, m_WireframeMode);
     }
 
-    // 3. Render Exit Portal / Beacon
+    // 3. Render Exit Portal / Beacon, Projectiles & Orbs
     HAL_RenderExitPortal(m_ExitPortalPos, m_GameTime, m_Camera, m_PortalActive);
+    if (!m_Projectiles.empty()) {
+        std::vector<Quantum::Vector3> projPositions;
+        projPositions.reserve(m_Projectiles.size());
+        for (const auto& p : m_Projectiles) projPositions.push_back(p.pos);
+        HAL_RenderProjectiles(projPositions, m_GameTime, m_Camera);
+    }
+    if (!m_Orbs.empty()) {
+        std::vector<Quantum::Vector3> orbPositions;
+        orbPositions.reserve(m_Orbs.size());
+        for (const auto& o : m_Orbs) orbPositions.push_back(o.pos);
+        HAL_RenderOrbs(orbPositions, m_GameTime, m_Camera);
+    }
 
     // 4. Render Enemies (Vilgax Drones + Laser Bolts + 3D Health Bars)
     HAL_RenderEnemies(m_Enemies, m_Camera);
@@ -319,13 +471,21 @@ void Engine::RenderDebugOverlay() {
              m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
     HAL_DrawString(120, 34, pBuf, 0xFF88CCFF);
 
-    // Mission Objective
+    // Mission Objective + Combo / Audio Status
     if (m_LevelComplete) {
         HAL_DrawString(120, 46, "OBJECTIVE: MISSION COMPLETE! BEACON SECURED", 0xFF00FF00);
     } else if (m_PortalActive) {
         HAL_DrawString(120, 46, "OBJECTIVE: ALL DRONES CLEARED! PROCEED TO PORTAL BEACON", 0xFF00FF7F);
     } else {
         HAL_DrawString(120, 46, "OBJECTIVE: DEFEAT ALL VILGAX DRONES IN CANYON", 0xFFFFAA00);
+    }
+    if (m_ComboCount >= 2) {
+        char cBuf[32];
+        snprintf(cBuf, sizeof(cBuf), "COMBO x%d!", m_ComboCount);
+        HAL_DrawString(10, 52, cBuf, 0xFF00CCFF);
+    }
+    if (!Audio::AudioEngine::Instance().IsMusicEnabled()) {
+        HAL_DrawString(410, 10, "BGM:OFF", 0xFF8888FF);
     }
 
     // Analog Stick Input Visualizer (Bottom-Right radar)
@@ -383,6 +543,11 @@ void Engine::ResetStage() {
     m_LevelComplete = false;
     m_LevelCompleteTimer = 0.0f;
     m_Paused = false;
+    m_Projectiles.clear();
+    m_Orbs.clear();
+    m_ComboCount = 0;
+    m_ComboTimer = 0.0f;
+    m_CameraShake = 0.0f;
 
     m_Camera.yaw = m_ClassicCameraMode ? 0.0f : m_CamYaw;
     m_Camera.pitch = m_ClassicCameraMode ? 0.36f : 0.25f;

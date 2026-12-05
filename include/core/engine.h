@@ -54,4 +54,22 @@ private:
     bool m_LevelComplete = false;
     float m_LevelCompleteTimer = 0.0f;
     float m_GameTime = 0.0f;
+
+    // Combat polish, projectiles & collectibles
+    struct PlayerProjectile {
+        Quantum::Vector3 pos;
+        Quantum::Vector3 vel;
+        float life = 0.0f;
+        float damage = 35.0f;
+    };
+    struct EnergyOrb {
+        Quantum::Vector3 pos;
+        Quantum::Vector3 vel;
+        float life = 20.0f;
+    };
+    std::vector<PlayerProjectile> m_Projectiles;
+    std::vector<EnergyOrb> m_Orbs;
+    int m_ComboCount = 0;
+    float m_ComboTimer = 0.0f;
+    float m_CameraShake = 0.0f;
 };
