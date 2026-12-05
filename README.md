@@ -45,10 +45,19 @@ cmake --build build --config Release
 
 ---
 
-## Controls (Default PSP-to-PC Mapping)
-- **Move:** Arrow Keys / Gamepad Left Stick
+## Controls (PC & Gamepad Mapping)
+- **Move:** `WASD` / Arrow Keys / Gamepad Left Stick
 - **Jump (`X`):** `Space` / `Z`
-- **Light Attack (`Square`):** `J` / `X`
-- **Heavy Attack (`Triangle`):** `K` / `C`
+- **Light Attack (`Square`):** `Left Mouse Button` / `J` / `X`
+- **Heavy / Signature Skill (`Triangle`):** `Right Mouse Button` / `K`
+  - *Heatblast:* Launches fireballs
+  - *XLR8:* High-speed dash strike
+  - *Cannonbolt:* Rolling slam impulse
 - **Switch Omnitrix Form (`L` / `R`):** `Q` / `E`
-- **Toggle Wireframe / Solid Shading (`V`):** `V`
+- **Camera Orbit & Zoom:** Mouse Movement + Scroll Wheel (in 3D Orbit mode)
+- **Toggle Camera Mode (`3D Orbit` / `2.5D Classic`):** `C`
+- **Pause / Resume:** `P`
+- **Restart Stage:** `R`
+- **Toggle BGM Mute:** `M`
+- **Toggle Wireframe / Solid Shading:** `V`
+- **Start Game (Title Screen):** `Space` / `Enter` / `Left Mouse Button`

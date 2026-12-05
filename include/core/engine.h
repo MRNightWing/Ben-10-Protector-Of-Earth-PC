@@ -33,6 +33,7 @@ private:
 
     bool m_Running = false;
     bool m_TestMode = false;
+    bool m_TitleScreen = true;
     bool m_Paused = false;
     bool m_ClassicCameraMode = false;
     u32  m_FrameCounter = 0;
@@ -70,6 +71,9 @@ private:
     std::vector<PlayerProjectile> m_Projectiles;
     std::vector<EnergyOrb> m_Orbs;
     int m_ComboCount = 0;
+    int m_BestCombo = 0;
+    int m_Score = 0;
     float m_ComboTimer = 0.0f;
+    float m_StageTime = 0.0f;
     float m_CameraShake = 0.0f;
 };

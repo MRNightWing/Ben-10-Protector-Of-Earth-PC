@@ -59,6 +59,7 @@ bool Engine::Init(int argc, char* argv[]) {
     Audio::AudioEngine::Instance().Init();
 
     m_Running = true;
+    m_TitleScreen = !m_TestMode;
     m_FrameCounter = 0;
     return true;
 }
@@ -120,8 +121,8 @@ void Engine::Tick(float dt) {
         m_Running = false;
     }
 
-    // PC Hotkeys: Camera Mode (C), Pause (P), Restart (R)
-    if (HAL_ConsumeCameraTogglePressed()) {
+    // PC Hotkeys: Camera Mode (C), Pause (P), Restart (R), Mute (M)
+    if (HAL_ConsumeCameraTogglePressed() && !m_TitleScreen) {
         m_ClassicCameraMode = !m_ClassicCameraMode;
         if (m_ClassicCameraMode) {
             m_CamYaw = 0.0f;
@@ -130,11 +131,11 @@ void Engine::Tick(float dt) {
         }
         printf("[Engine] Camera Mode -> %s\n", m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
     }
-    if (HAL_ConsumePausePressed() && !m_TestMode) {
+    if (HAL_ConsumePausePressed() && !m_TestMode && !m_TitleScreen) {
         m_Paused = !m_Paused;
         printf("[Engine] %s\n", m_Paused ? "Paused" : "Resumed");
     }
-    if (HAL_ConsumeRestartPressed() && !m_TestMode) {
+    if (HAL_ConsumeRestartPressed() && !m_TestMode && !m_TitleScreen) {
         ResetStage();
         printf("[Engine] Stage restarted!\n");
     }
@@ -144,10 +145,19 @@ void Engine::Tick(float dt) {
         printf("[Engine] BGM %s\n", nextMusic ? "Enabled" : "Muted");
     }
 
+    if (m_TitleScreen) {
+        m_CamYaw += dt * 0.28f;
+        if (pad.Buttons & (PSP_CTRL_CROSS | PSP_CTRL_START | PSP_CTRL_SQUARE)) {
+            m_TitleScreen = false;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
+            printf("[Engine] Game Started!\n");
+        }
+    }
+
     // PC Mouse Orbit Camera Input (Mouse Look + Scroll Zoom)
     float mdx = 0.0f, mdy = 0.0f;
     HAL_ConsumeMouseDelta(mdx, mdy);
-    if (!m_ClassicCameraMode && !m_Paused) {
+    if (!m_ClassicCameraMode && !m_Paused && !m_TitleScreen) {
         m_CamYaw += mdx * 0.0045f;
         m_CamPitch = std::clamp(m_CamPitch + mdy * 0.0035f, 0.05f, 1.10f);
     }
@@ -157,7 +167,10 @@ void Engine::Tick(float dt) {
         m_CamDist = std::clamp(m_CamDist - wheel * 5.0f, 22.0f, 110.0f);
     }
 
-    if (!m_Paused && m_Player.GetHealth() > 0.0f) {
+    if (!m_TitleScreen && !m_Paused && m_Player.GetHealth() > 0.0f) {
+        if (!m_LevelComplete) {
+            m_StageTime += dt;
+        }
         // Sample terrain height beneath Ben 10
         const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
         float groundHeight = -39.94f;
@@ -213,10 +226,13 @@ void Engine::Tick(float dt) {
 
             if (enemy.GetHealth() < prevHp) {
                 m_ComboCount++;
+                m_BestCombo = std::max(m_BestCombo, m_ComboCount);
                 m_ComboTimer = 3.5f;
+                m_Score += 25;
                 m_CameraShake = std::max(m_CameraShake, 0.5f);
             }
             if (!wasDead && enemy.IsDead()) {
+                m_Score += 150;
                 m_CameraShake = std::max(m_CameraShake, 1.5f);
                 spawnOrbs(enemy.GetPosition());
             }
@@ -244,9 +260,12 @@ void Engine::Tick(float dt) {
                     Quantum::Vector3 kbDir = (vLen > 0.01f) ? Quantum::Vector3{p.vel.x / vLen, 0.0f, p.vel.z / vLen} : Quantum::Vector3{0.0f, 0.0f, 1.0f};
                     enemy.TakeDamage(p.damage, kbDir);
                     m_ComboCount++;
+                    m_BestCombo = std::max(m_BestCombo, m_ComboCount);
                     m_ComboTimer = 3.5f;
+                    m_Score += 35;
                     m_CameraShake = std::max(m_CameraShake, 1.1f);
                     if (!wasDead && enemy.IsDead()) {
+                        m_Score += 150;
                         spawnOrbs(ePos);
                     }
                     hit = true;
@@ -294,6 +313,7 @@ void Engine::Tick(float dt) {
             if (distSq < 6.5f * 6.5f) {
                 m_Player.Heal(12.0f);
                 m_Player.AddOmnitrixCharge(15.0f);
+                m_Score += 50;
                 Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
                 m_Orbs.erase(m_Orbs.begin() + i);
             } else if (orb.life <= 0.0f) {
@@ -327,6 +347,7 @@ void Engine::Tick(float dt) {
             if (portalDist < 16.0f && !m_LevelComplete) {
                 m_LevelComplete = true;
                 m_LevelCompleteTimer = 5.0f;
+                m_Score += 500;
                 Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_LEVEL_COMPLETE);
                 printf("[Engine] Player reached Exit Portal! STAGE COMPLETE!\n");
             }
@@ -424,19 +445,36 @@ void Engine::Render() {
     // 5. Render Player (Ben 10 / Active Alien) in Solid 3D
     HAL_RenderPlayer(m_Player, m_Camera);
 
+    if (m_TitleScreen) {
+        HAL_DrawString(135, 84, "BEN 10: PROTECTOR OF EARTH", 0xFF00FF88);
+        HAL_DrawString(105, 102, "QUANTUM ENGINE - NATIVE PC PORT (STAGE 1-1)", 0xFF88CCFF);
+        HAL_DrawString(105, 140, "PRESS SPACE, ENTER OR CLICK TO START", 0xFF00FFFF);
+        HAL_DrawString(55, 195, "WASD:MOVE  SPACE:JUMP  LMB/RMB:ATTACK  Q/E:ALIEN  C:CAM", 0xFFCCCCCC);
+        return;
+    }
+
     // 6. Render Game HUD (Ben 10 HP, Omnitrix, Alien Indicator)
     HAL_RenderHUD(m_Player);
+
+    int totalSecs = static_cast<int>(m_StageTime);
+    int mins = totalSecs / 60;
+    int secs = totalSecs % 60;
+    char summaryBuf[96];
+    snprintf(summaryBuf, sizeof(summaryBuf), "SCORE:%d  BEST COMBO:x%d  TIME:%02d:%02d",
+             m_Score, m_BestCombo, mins, secs);
 
     // 7. Render Status Banners (Pause / Defeat / Victory)
     if (m_Paused) {
         HAL_DrawString(155, 118, "PAUSED - PRESS P TO RESUME", 0xFF00FFFF);
     } else if (m_Player.GetHealth() <= 0.0f) {
-        HAL_DrawString(125, 112, "OMNITRIX DEPLETED - DEFEATED!", 0xFF0000FF);
-        HAL_DrawString(165, 128, "PRESS R TO RETRY", 0xFFFFFFFF);
+        HAL_DrawString(125, 106, "OMNITRIX DEPLETED - DEFEATED!", 0xFF0000FF);
+        HAL_DrawString(100, 124, summaryBuf, 0xFFFFFFFF);
+        HAL_DrawString(165, 142, "PRESS R TO RETRY", 0xFF88CCFF);
     } else if (m_LevelComplete) {
-        HAL_DrawString(160, 110, "STAGE 1-1 CLEARED!", 0xFF00FF00);
-        HAL_DrawString(130, 126, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
-        HAL_DrawString(170, 142, "PRESS R TO REPLAY", 0xFF88CCFF);
+        HAL_DrawString(160, 104, "STAGE 1-1 CLEARED!", 0xFF00FF00);
+        HAL_DrawString(100, 122, summaryBuf, 0xFF00FFFF);
+        HAL_DrawString(130, 138, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
+        HAL_DrawString(170, 154, "PRESS R TO REPLAY", 0xFF88CCFF);
     }
 
     // 8. Render Diagnostics Overlay
@@ -463,12 +501,12 @@ void Engine::RenderDebugOverlay() {
         HAL_DrawString(120, 22, buf, 0xFFFFFFFF);
     }
 
-    // Player position stats
-    const auto& pos = m_Player.GetPosition();
+    // Player form, camera & score stats
     char pBuf[128];
-    snprintf(pBuf, sizeof(pBuf), "POS:[%.0f,%.0f,%.0f] FORM:%s CAM:%s",
-             pos.x, pos.y, pos.z, m_Player.GetFormName(),
-             m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
+    snprintf(pBuf, sizeof(pBuf), "FORM:%s CAM:%s SCORE:%d",
+             m_Player.GetFormName(),
+             m_ClassicCameraMode ? "2.5D" : "3D",
+             m_Score);
     HAL_DrawString(120, 34, pBuf, 0xFF88CCFF);
 
     // Mission Objective + Combo / Audio Status
@@ -546,7 +584,10 @@ void Engine::ResetStage() {
     m_Projectiles.clear();
     m_Orbs.clear();
     m_ComboCount = 0;
+    m_BestCombo = 0;
+    m_Score = 0;
     m_ComboTimer = 0.0f;
+    m_StageTime = 0.0f;
     m_CameraShake = 0.0f;
 
     m_Camera.yaw = m_ClassicCameraMode ? 0.0f : m_CamYaw;
