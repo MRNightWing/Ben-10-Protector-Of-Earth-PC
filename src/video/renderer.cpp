@@ -968,11 +968,11 @@ void HAL_RenderHUD(const Game::Player& player) {
         }
     }
 
-    HAL_DrawString(hpX, hpY + 11, "BEN 10 HP", 0xFF00FF00);
+    HAL_DrawString(hpX, hpY + 10, "BEN 10 HP", 0xFF00FF00);
 
     // 2. Omnitrix Energy Bar
     int omX = 10;
-    int omY = 32;
+    int omY = 30;
     int omFillW = static_cast<int>((player.GetOmnitrixCharge() / 100.0f) * barW);
     omFillW = std::clamp(omFillW, 0, barW);
 
@@ -999,8 +999,8 @@ void HAL_RenderHUD(const Game::Player& player) {
     // Active Alien Name & State
     char statusBuf[64];
     std::snprintf(statusBuf, sizeof(statusBuf), "FORM: %s", player.GetFormName());
-    HAL_DrawString(omX, omY + 11, statusBuf, player.GetFormPrimaryColor());
+    HAL_DrawString(omX, omY + 10, statusBuf, player.GetFormPrimaryColor());
 
     // 3. Controls Legend (Bottom)
-    HAL_DrawString(10, PSP_SCREEN_HEIGHT - 12, "MOVE:STICK | X:JUMP | []:LIGHT | ^:HEAVY | L/R:OMNITRIX | V:SHADING", 0xFFAAAAAA);
+    HAL_DrawString(10, PSP_SCREEN_HEIGHT - 12, "WASD:MOVE SPACE:JUMP LMB:HIT RMB:SMASH Q/E:ALIEN C:CAM P:PAUSE R:RETRY", 0xFFAAAAAA);
 }

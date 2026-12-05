@@ -51,34 +51,9 @@ bool Engine::Init(int argc, char* argv[]) {
     std::string stratPath = "assets/levels/" + m_InitialLevel + "/" + m_InitialLevel + ".r4s";
     m_StratWad.Load(stratPath);
 
-    // Spawn Ben 10 at Strat Start Point
-    Quantum::Vector3 spawnPos;
-    m_StratWad.GetPlayerSpawn(spawnPos);
-    m_Player.Reset(spawnPos);
-    printf("[Engine] Spawned Ben 10 at (%.2f, %.2f, %.2f)\n", spawnPos.x, spawnPos.y, spawnPos.z);
-
-    // Spawn Enemies from Strat WAD
-    auto enemySpawns = m_StratWad.GetEnemies();
-    m_Enemies.clear();
-    for (const auto& spawn : enemySpawns) {
-        m_Enemies.emplace_back(spawn.position, Game::EnemyType::VILGAX_DRONE);
-    }
-
-    // Ensure active Vilgax Drones are present in Canyon Lookout arena
-    if (m_Enemies.size() < 3) {
-        m_Enemies.emplace_back(Quantum::Vector3{-85.0f, -39.94f, -40.0f});
-        m_Enemies.emplace_back(Quantum::Vector3{-135.0f, -39.94f, 47.0f});
-        m_Enemies.emplace_back(Quantum::Vector3{-40.0f, -39.94f, -90.0f});
-    }
-    printf("[Engine] Spawned %zu Vilgax Drones in arena\n", m_Enemies.size());
-
-    // Setup Third-Person Camera
-    m_Camera.yaw = 0.0f;
-    m_Camera.pitch = 0.25f;
-    m_Camera.fov = 60.0f;
-    m_Camera.x = spawnPos.x;
-    m_Camera.y = spawnPos.y + 25.0f;
-    m_Camera.z = spawnPos.z - 50.0f;
+    // Spawn Ben 10 and Enemies for this stage
+    ResetStage();
+    printf("[Engine] Spawned Ben 10 and %zu Vilgax Drones in arena\n", m_Enemies.size());
 
     // Initialize Audio Engine & BGM (Decompiled 0x0008E120)
     Audio::AudioEngine::Instance().Init();
@@ -145,64 +120,89 @@ void Engine::Tick(float dt) {
         m_Running = false;
     }
 
+    // PC Hotkeys: Camera Mode (C), Pause (P), Restart (R)
+    if (HAL_ConsumeCameraTogglePressed()) {
+        m_ClassicCameraMode = !m_ClassicCameraMode;
+        if (m_ClassicCameraMode) {
+            m_CamYaw = 0.0f;
+            m_CamPitch = 0.36f;
+            m_CamDist = 64.0f;
+        }
+        printf("[Engine] Camera Mode -> %s\n", m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
+    }
+    if (HAL_ConsumePausePressed() && !m_TestMode) {
+        m_Paused = !m_Paused;
+        printf("[Engine] %s\n", m_Paused ? "Paused" : "Resumed");
+    }
+    if (HAL_ConsumeRestartPressed() && !m_TestMode) {
+        ResetStage();
+        printf("[Engine] Stage restarted!\n");
+    }
+
     // PC Mouse Orbit Camera Input (Mouse Look + Scroll Zoom)
     float mdx = 0.0f, mdy = 0.0f;
     HAL_ConsumeMouseDelta(mdx, mdy);
-    m_CamYaw += mdx * 0.0045f;
-    m_CamPitch = std::clamp(m_CamPitch + mdy * 0.0035f, 0.05f, 1.10f);
+    if (!m_ClassicCameraMode && !m_Paused) {
+        m_CamYaw += mdx * 0.0045f;
+        m_CamPitch = std::clamp(m_CamPitch + mdy * 0.0035f, 0.05f, 1.10f);
+    }
 
     float wheel = HAL_ConsumeMouseWheel();
     if (std::abs(wheel) > 0.01f) {
         m_CamDist = std::clamp(m_CamDist - wheel * 5.0f, 22.0f, 110.0f);
     }
 
-    // Sample terrain height beneath Ben 10
+    if (!m_Paused && m_Player.GetHealth() > 0.0f) {
+        // Sample terrain height beneath Ben 10
+        const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
+        float groundHeight = -39.94f;
+        if (map) {
+            const auto& curPos = m_Player.GetPosition();
+            float sampledY = groundHeight;
+            if (Quantum::SampleGroundHeight(*map, curPos.x, curPos.z, curPos.y, sampledY)) {
+                groundHeight = sampledY;
+            }
+        }
+
+        // Update Player (Ben 10) Physics, Camera-Relative Input, and Omnitrix State
+        m_Player.Update(dt, pad, m_CamYaw, groundHeight);
+
+        // Update Enemies (Vilgax Drones AI, Combat, Lasers)
+        int aliveDrones = 0;
+        for (auto& enemy : m_Enemies) {
+            enemy.Update(dt, m_Player);
+            if (!enemy.IsDead()) aliveDrones++;
+        }
+
+        // Level progression trigger: Activate Canyon Exit Portal when all drones are defeated
+        if (aliveDrones == 0 && !m_PortalActive) {
+            m_PortalActive = true;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PORTAL_ACTIVE);
+            printf("[Engine] All Vilgax Drones cleared! Canyon Exit Portal active at (%.1f, %.1f, %.1f)\n",
+                   m_ExitPortalPos.x, m_ExitPortalPos.y, m_ExitPortalPos.z);
+        }
+
+        // Check Player interaction with Exit Portal
+        if (m_PortalActive) {
+            const auto& pPos = m_Player.GetPosition();
+            float pdx = pPos.x - m_ExitPortalPos.x;
+            float pdz = pPos.z - m_ExitPortalPos.z;
+            float portalDist = std::sqrt(pdx * pdx + pdz * pdz);
+
+            if (portalDist < 16.0f && !m_LevelComplete) {
+                m_LevelComplete = true;
+                m_LevelCompleteTimer = 5.0f;
+                Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_LEVEL_COMPLETE);
+                printf("[Engine] Player reached Exit Portal! STAGE COMPLETE!\n");
+            }
+        }
+
+        if (m_LevelComplete) {
+            m_LevelCompleteTimer -= dt;
+        }
+    }
+
     const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
-    float groundHeight = -39.94f;
-    if (map) {
-        const auto& curPos = m_Player.GetPosition();
-        float sampledY = groundHeight;
-        if (Quantum::SampleGroundHeight(*map, curPos.x, curPos.z, curPos.y, sampledY)) {
-            groundHeight = sampledY;
-        }
-    }
-
-    // Update Player (Ben 10) Physics, Camera-Relative Input, and Omnitrix State
-    m_Player.Update(dt, pad, m_CamYaw, groundHeight);
-
-    // Update Enemies (Vilgax Drones AI, Combat, Lasers)
-    int aliveDrones = 0;
-    for (auto& enemy : m_Enemies) {
-        enemy.Update(dt, m_Player);
-        if (!enemy.IsDead()) aliveDrones++;
-    }
-
-    // Level progression trigger: Activate Canyon Exit Portal when all drones are defeated
-    if (aliveDrones == 0 && !m_PortalActive) {
-        m_PortalActive = true;
-        Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PORTAL_ACTIVE);
-        printf("[Engine] All Vilgax Drones cleared! Canyon Exit Portal active at (%.1f, %.1f, %.1f)\n",
-               m_ExitPortalPos.x, m_ExitPortalPos.y, m_ExitPortalPos.z);
-    }
-
-    // Check Player interaction with Exit Portal
-    if (m_PortalActive) {
-        const auto& pPos = m_Player.GetPosition();
-        float pdx = pPos.x - m_ExitPortalPos.x;
-        float pdz = pPos.z - m_ExitPortalPos.z;
-        float portalDist = std::sqrt(pdx * pdx + pdz * pdz);
-
-        if (portalDist < 16.0f && !m_LevelComplete) {
-            m_LevelComplete = true;
-            m_LevelCompleteTimer = 5.0f;
-            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_LEVEL_COMPLETE);
-            printf("[Engine] Player reached Exit Portal! STAGE COMPLETE!\n");
-        }
-    }
-
-    if (m_LevelComplete) {
-        m_LevelCompleteTimer -= dt;
-    }
 
     // Smooth Third-Person Orbit Camera with Level Raycast Clipping
     const auto& pPos = m_Player.GetPosition();
@@ -275,10 +275,16 @@ void Engine::Render() {
     // 6. Render Game HUD (Ben 10 HP, Omnitrix, Alien Indicator)
     HAL_RenderHUD(m_Player);
 
-    // 7. Render Victory Banner if stage complete
-    if (m_LevelComplete) {
+    // 7. Render Status Banners (Pause / Defeat / Victory)
+    if (m_Paused) {
+        HAL_DrawString(155, 118, "PAUSED - PRESS P TO RESUME", 0xFF00FFFF);
+    } else if (m_Player.GetHealth() <= 0.0f) {
+        HAL_DrawString(125, 112, "OMNITRIX DEPLETED - DEFEATED!", 0xFF0000FF);
+        HAL_DrawString(165, 128, "PRESS R TO RETRY", 0xFFFFFFFF);
+    } else if (m_LevelComplete) {
         HAL_DrawString(160, 110, "STAGE 1-1 CLEARED!", 0xFF00FF00);
         HAL_DrawString(130, 126, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
+        HAL_DrawString(170, 142, "PRESS R TO REPLAY", 0xFF88CCFF);
     }
 
     // 8. Render Diagnostics Overlay
@@ -308,8 +314,9 @@ void Engine::RenderDebugOverlay() {
     // Player position stats
     const auto& pos = m_Player.GetPosition();
     char pBuf[128];
-    snprintf(pBuf, sizeof(pBuf), "POS: [%.1f, %.1f, %.1f] | YAW: %.2f | FORM: %s",
-             pos.x, pos.y, pos.z, m_Player.GetYaw(), m_Player.GetFormName());
+    snprintf(pBuf, sizeof(pBuf), "POS:[%.0f,%.0f,%.0f] FORM:%s CAM:%s",
+             pos.x, pos.y, pos.z, m_Player.GetFormName(),
+             m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
     HAL_DrawString(120, 34, pBuf, 0xFF88CCFF);
 
     // Mission Objective
@@ -354,4 +361,33 @@ void Engine::RenderDebugOverlay() {
             }
         }
     }
+}
+
+void Engine::ResetStage() {
+    Quantum::Vector3 spawnPos;
+    m_StratWad.GetPlayerSpawn(spawnPos);
+    m_Player.Reset(spawnPos);
+
+    auto enemySpawns = m_StratWad.GetEnemies();
+    m_Enemies.clear();
+    for (const auto& spawn : enemySpawns) {
+        m_Enemies.emplace_back(spawn.position, Game::EnemyType::VILGAX_DRONE);
+    }
+    if (m_Enemies.size() < 3) {
+        m_Enemies.emplace_back(Quantum::Vector3{-85.0f, -39.94f, -40.0f});
+        m_Enemies.emplace_back(Quantum::Vector3{-135.0f, -39.94f, 47.0f});
+        m_Enemies.emplace_back(Quantum::Vector3{-40.0f, -39.94f, -90.0f});
+    }
+
+    m_PortalActive = false;
+    m_LevelComplete = false;
+    m_LevelCompleteTimer = 0.0f;
+    m_Paused = false;
+
+    m_Camera.yaw = m_ClassicCameraMode ? 0.0f : m_CamYaw;
+    m_Camera.pitch = m_ClassicCameraMode ? 0.36f : 0.25f;
+    m_Camera.fov = 60.0f;
+    m_Camera.x = spawnPos.x;
+    m_Camera.y = spawnPos.y + 25.0f;
+    m_Camera.z = spawnPos.z - 50.0f;
 }

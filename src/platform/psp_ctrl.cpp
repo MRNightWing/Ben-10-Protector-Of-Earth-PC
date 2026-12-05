@@ -98,6 +98,23 @@ void HAL_UpdateInputState() {
     if (mouseMask & SDL_BUTTON(SDL_BUTTON_LEFT))  buttons |= PSP_CTRL_SQUARE;
     if (mouseMask & SDL_BUTTON(SDL_BUTTON_RIGHT)) buttons |= PSP_CTRL_TRIANGLE;
 
+    // 1c. PC Utility Hotkeys (Edge-triggered: C = Camera Mode, P = Pause, R = Restart)
+    if (keystate) {
+        static bool prevC = false, prevP = false, prevR = false;
+        bool curC = keystate[SDL_SCANCODE_C] != 0;
+        bool curP = keystate[SDL_SCANCODE_P] != 0;
+        bool curR = keystate[SDL_SCANCODE_R] != 0;
+        extern bool g_CamTogglePressed;
+        extern bool g_PausePressed;
+        extern bool g_RestartPressed;
+        if (curC && !prevC) g_CamTogglePressed = true;
+        if (curP && !prevP) g_PausePressed = true;
+        if (curR && !prevR) g_RestartPressed = true;
+        prevC = curC;
+        prevP = curP;
+        prevR = curR;
+    }
+
     // 2. Physical Gamepad mapping (if connected)
     if (g_GameController && SDL_GameControllerGetAttached(g_GameController)) {
         if (SDL_GameControllerGetButton(g_GameController, SDL_CONTROLLER_BUTTON_DPAD_UP))    buttons |= PSP_CTRL_UP;
@@ -161,4 +178,26 @@ void HAL_SetMouseCaptured(bool captured) {
 
 bool HAL_IsMouseCaptured() {
     return g_MouseCaptured;
+}
+
+bool g_CamTogglePressed = false;
+bool g_PausePressed = false;
+bool g_RestartPressed = false;
+
+bool HAL_ConsumeCameraTogglePressed() {
+    bool v = g_CamTogglePressed;
+    g_CamTogglePressed = false;
+    return v;
+}
+
+bool HAL_ConsumePausePressed() {
+    bool v = g_PausePressed;
+    g_PausePressed = false;
+    return v;
+}
+
+bool HAL_ConsumeRestartPressed() {
+    bool v = g_RestartPressed;
+    g_RestartPressed = false;
+    return v;
 }

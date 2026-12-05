@@ -29,9 +29,12 @@ private:
     void Tick(float dt);
     void Render();
     void RenderDebugOverlay();
+    void ResetStage();
 
     bool m_Running = false;
     bool m_TestMode = false;
+    bool m_Paused = false;
+    bool m_ClassicCameraMode = false;
     u32  m_FrameCounter = 0;
 
     Camera3D m_Camera;

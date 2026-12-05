@@ -52,6 +52,9 @@ void HAL_ConsumeMouseDelta(float& outDx, float& outDy);
 float HAL_ConsumeMouseWheel();
 void HAL_SetMouseCaptured(bool captured);
 bool HAL_IsMouseCaptured();
+bool HAL_ConsumeCameraTogglePressed();
+bool HAL_ConsumePausePressed();
+bool HAL_ConsumeRestartPressed();
 
 #ifdef __cplusplus
 }
