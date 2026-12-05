@@ -205,14 +205,39 @@ void Engine::Tick(float dt) {
                 m_Projectiles.push_back(proj);
                 SpawnParticleBurst(proj.pos, 8, 0xFF00AAFF, 18.0f, 1.1f, 0.35f, -15.0f);
                 m_CameraShake = std::max(m_CameraShake, 0.45f);
+            } else if (form == Game::AlienForm::WILDVINE) {
+                PlayerProjectile bomb;
+                bomb.pos = {pPos.x + std::sin(yaw) * 4.0f, pPos.y + 6.5f, pPos.z + std::cos(yaw) * 4.0f};
+                bomb.vel = {std::sin(yaw) * 70.0f, 32.0f, std::cos(yaw) * 70.0f};
+                bomb.life = 2.2f;
+                bomb.damage = 55.0f;
+                bomb.gravity = -85.0f;
+                bomb.isSeedBomb = true;
+                m_Projectiles.push_back(bomb);
+                SpawnParticleBurst(bomb.pos, 10, 0xFF22FF44, 18.0f, 1.1f, 0.35f, -15.0f);
+                m_CameraShake = std::max(m_CameraShake, 0.55f);
             } else if (form == Game::AlienForm::FOUR_ARMS) {
                 SpawnShockwave(pPos, 32.0f, 0.45f, 0xFF0055FF);
                 SpawnParticleBurst({pPos.x, pPos.y + 1.5f, pPos.z}, 18, 0xFF00AAFF, 36.0f, 1.4f, 0.5f, -45.0f);
                 m_CameraShake = std::max(m_CameraShake, 1.3f);
+                for (auto& enemy : m_Enemies) {
+                    if (enemy.IsDead()) continue;
+                    const auto& ePos = enemy.GetPosition();
+                    float dx = ePos.x - pPos.x;
+                    float dz = ePos.z - pPos.z;
+                    float distSq = dx * dx + dz * dz;
+                    if (distSq <= 32.0f * 32.0f) {
+                        float dist = std::sqrt(std::max(0.01f, distSq));
+                        enemy.TakeDamage(38.0f, {dx / dist, 0.0f, dz / dist});
+                        m_Score += 30;
+                    }
+                }
             } else if (form == Game::AlienForm::XLR8 || form == Game::AlienForm::CANNONBOLT) {
                 u32 dashCol = (form == Game::AlienForm::XLR8) ? 0xFFFFCC00 : 0xFFEAEAEA;
                 SpawnParticleBurst({pPos.x, pPos.y + 2.5f, pPos.z}, 12, dashCol, 22.0f, 1.1f, 0.4f, -18.0f);
                 m_CameraShake = std::max(m_CameraShake, 0.7f);
+            } else if (form == Game::AlienForm::BEN_TENNYSON) {
+                SpawnParticleBurst({pPos.x, pPos.y + 2.5f, pPos.z}, 10, 0xFF00FF88, 20.0f, 0.95f, 0.35f, -15.0f);
             }
         }
 
@@ -255,18 +280,20 @@ void Engine::Tick(float dt) {
             if (!enemy.IsDead()) aliveDrones++;
         }
 
-        // Update Player Projectiles (Heatblast Fireballs)
+        // Update Player Projectiles (Heatblast Fireballs & Wildvine Seed Bombs)
         for (size_t i = 0; i < m_Projectiles.size(); ) {
             auto& p = m_Projectiles[i];
+            p.vel.y += p.gravity * dt;
             p.pos.x += p.vel.x * dt;
             p.pos.y += p.vel.y * dt;
             p.pos.z += p.vel.z * dt;
             p.life -= dt;
             if ((m_FrameCounter % 2) == 0) {
-                SpawnParticleBurst(p.pos, 1, 0xFF0088FF, 6.0f, 0.9f, 0.22f, 5.0f);
+                u32 trailCol = p.isSeedBomb ? 0xFF22DD44 : 0xFF0088FF;
+                SpawnParticleBurst(p.pos, 1, trailCol, 6.0f, 0.9f, 0.22f, 5.0f);
             }
 
-            bool hit = false;
+            bool hitEnemy = false;
             for (auto& enemy : m_Enemies) {
                 if (enemy.IsDead()) continue;
                 const auto& ePos = enemy.GetPosition();
@@ -274,26 +301,78 @@ void Engine::Tick(float dt) {
                 float dy = p.pos.y - (ePos.y + 5.0f);
                 float dz = p.pos.z - ePos.z;
                 if (dx * dx + dy * dy + dz * dz < 8.5f * 8.5f) {
-                    bool wasDead = enemy.IsDead();
-                    float vLen = std::sqrt(p.vel.x * p.vel.x + p.vel.z * p.vel.z);
-                    Quantum::Vector3 kbDir = (vLen > 0.01f) ? Quantum::Vector3{p.vel.x / vLen, 0.0f, p.vel.z / vLen} : Quantum::Vector3{0.0f, 0.0f, 1.0f};
-                    enemy.TakeDamage(p.damage, kbDir);
-                    m_ComboCount++;
-                    m_BestCombo = std::max(m_BestCombo, m_ComboCount);
-                    m_ComboTimer = 3.5f;
-                    m_Score += 35;
-                    m_CameraShake = std::max(m_CameraShake, 1.1f);
-                    SpawnParticleBurst(p.pos, 14, 0xFF0066FF, 32.0f, 1.3f, 0.45f, -30.0f);
-                    if (!wasDead && enemy.IsDead()) {
-                        m_Score += 150;
-                        SpawnShockwave(ePos, 22.0f, 0.4f, 0xFF00AAFF);
-                        spawnOrbs(ePos);
-                    }
-                    hit = true;
+                    hitEnemy = true;
                     break;
                 }
             }
-            if (hit || p.life <= 0.0f) {
+
+            bool hitGround = false;
+            if (p.isSeedBomb) {
+                float projGround = groundHeight;
+                if (map) {
+                    Quantum::SampleGroundHeight(*map, p.pos.x, p.pos.z, p.pos.y + 4.0f, projGround);
+                }
+                if (p.pos.y <= projGround + 0.5f) {
+                    p.pos.y = projGround + 0.5f;
+                    hitGround = true;
+                }
+            }
+
+            if (p.isSeedBomb && (hitEnemy || hitGround || p.life <= 0.0f)) {
+                SpawnShockwave(p.pos, 26.0f, 0.45f, 0xFF22FF44);
+                SpawnParticleBurst(p.pos, 22, 0xFF22FF44, 38.0f, 1.5f, 0.55f, -35.0f);
+                m_CameraShake = std::max(m_CameraShake, 1.35f);
+                Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PLAYER_SMASH);
+                for (auto& enemy : m_Enemies) {
+                    if (enemy.IsDead()) continue;
+                    const auto& ePos = enemy.GetPosition();
+                    float dx = ePos.x - p.pos.x;
+                    float dz = ePos.z - p.pos.z;
+                    float distSq = dx * dx + dz * dz;
+                    if (distSq <= 26.0f * 26.0f) {
+                        bool wasDead = enemy.IsDead();
+                        float dist = std::sqrt(std::max(0.01f, distSq));
+                        enemy.TakeDamage(p.damage, {dx / dist, 0.0f, dz / dist});
+                        m_ComboCount++;
+                        m_BestCombo = std::max(m_BestCombo, m_ComboCount);
+                        m_ComboTimer = 3.5f;
+                        m_Score += 40;
+                        if (!wasDead && enemy.IsDead()) {
+                            m_Score += 150;
+                            SpawnShockwave(ePos, 22.0f, 0.4f, 0xFF00AAFF);
+                            spawnOrbs(ePos);
+                        }
+                    }
+                }
+                m_Projectiles.erase(m_Projectiles.begin() + i);
+            } else if (!p.isSeedBomb && hitEnemy) {
+                for (auto& enemy : m_Enemies) {
+                    if (enemy.IsDead()) continue;
+                    const auto& ePos = enemy.GetPosition();
+                    float dx = p.pos.x - ePos.x;
+                    float dy = p.pos.y - (ePos.y + 5.0f);
+                    float dz = p.pos.z - ePos.z;
+                    if (dx * dx + dy * dy + dz * dz < 8.5f * 8.5f) {
+                        bool wasDead = enemy.IsDead();
+                        float vLen = std::sqrt(p.vel.x * p.vel.x + p.vel.z * p.vel.z);
+                        Quantum::Vector3 kbDir = (vLen > 0.01f) ? Quantum::Vector3{p.vel.x / vLen, 0.0f, p.vel.z / vLen} : Quantum::Vector3{0.0f, 0.0f, 1.0f};
+                        enemy.TakeDamage(p.damage, kbDir);
+                        m_ComboCount++;
+                        m_BestCombo = std::max(m_BestCombo, m_ComboCount);
+                        m_ComboTimer = 3.5f;
+                        m_Score += 35;
+                        m_CameraShake = std::max(m_CameraShake, 1.1f);
+                        SpawnParticleBurst(p.pos, 14, 0xFF0066FF, 32.0f, 1.3f, 0.45f, -30.0f);
+                        if (!wasDead && enemy.IsDead()) {
+                            m_Score += 150;
+                            SpawnShockwave(ePos, 22.0f, 0.4f, 0xFF00AAFF);
+                            spawnOrbs(ePos);
+                        }
+                        break;
+                    }
+                }
+                m_Projectiles.erase(m_Projectiles.begin() + i);
+            } else if (p.life <= 0.0f) {
                 m_Projectiles.erase(m_Projectiles.begin() + i);
             } else {
                 ++i;
@@ -379,8 +458,25 @@ void Engine::Tick(float dt) {
             ++i;
         }
 
-        // Level progression trigger: Activate Canyon Exit Portal when all drones are defeated
-        if (aliveDrones == 0 && !m_PortalActive) {
+        if (m_WaveBannerTimer > 0.0f) {
+            m_WaveBannerTimer = std::max(0.0f, m_WaveBannerTimer - dt);
+        }
+
+        // Wave progression & Exit Portal trigger
+        if (aliveDrones == 0 && m_Wave == 1) {
+            m_Wave = 2;
+            m_WaveBannerTimer = 3.5f;
+            Quantum::Vector3 bossPos{-75.0f, -39.94f, 155.0f};
+            Quantum::Vector3 esc1{-115.0f, -39.94f, 125.0f};
+            Quantum::Vector3 esc2{-35.0f, -39.94f, 125.0f};
+            m_Enemies.emplace_back(bossPos, Game::EnemyType::COMMANDER_DRONE);
+            m_Enemies.emplace_back(esc1, Game::EnemyType::VILGAX_DRONE);
+            m_Enemies.emplace_back(esc2, Game::EnemyType::VILGAX_DRONE);
+            SpawnShockwave(bossPos, 30.0f, 0.55f, 0xFF0055FF);
+            SpawnParticleBurst({bossPos.x, bossPos.y + 6.0f, bossPos.z}, 20, 0xFF00AAFF, 34.0f, 1.5f, 0.55f, -20.0f);
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PORTAL_ACTIVE);
+            printf("[Engine] Wave 1 cleared! Spawning Wave 2: Commander Drone + escorts!\n");
+        } else if (aliveDrones == 0 && m_Wave >= 2 && !m_PortalActive) {
             m_PortalActive = true;
             Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PORTAL_ACTIVE);
             printf("[Engine] All Vilgax Drones cleared! Canyon Exit Portal active at (%.1f, %.1f, %.1f)\n",
@@ -477,10 +573,19 @@ void Engine::Render() {
     // 3. Render Exit Portal / Beacon, Projectiles & Orbs
     HAL_RenderExitPortal(m_ExitPortalPos, m_GameTime, m_Camera, m_PortalActive);
     if (!m_Projectiles.empty()) {
-        std::vector<Quantum::Vector3> projPositions;
-        projPositions.reserve(m_Projectiles.size());
-        for (const auto& p : m_Projectiles) projPositions.push_back(p.pos);
-        HAL_RenderProjectiles(projPositions, m_GameTime, m_Camera);
+        std::vector<ProjectileVisual> projVisuals;
+        projVisuals.reserve(m_Projectiles.size());
+        for (const auto& p : m_Projectiles) {
+            ProjectileVisual pv;
+            pv.pos = p.pos;
+            if (p.isSeedBomb) {
+                pv.outerColor = 0xFF11AA22;
+                pv.innerColor = 0xFF44FF66;
+                pv.scale = 1.25f;
+            }
+            projVisuals.push_back(pv);
+        }
+        HAL_RenderProjectiles(projVisuals, m_GameTime, m_Camera);
     }
     if (!m_Orbs.empty()) {
         std::vector<Quantum::Vector3> orbPositions;
@@ -529,6 +634,8 @@ void Engine::Render() {
         HAL_DrawString(100, 122, summaryBuf, 0xFF00FFFF);
         HAL_DrawString(130, 138, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
         HAL_DrawString(170, 154, "PRESS R TO REPLAY", 0xFF88CCFF);
+    } else if (m_WaveBannerTimer > 0.0f) {
+        HAL_DrawString(145, 76, "WAVE 2: COMMANDER DRONE!", 0xFF00CCFF);
     }
 
     // 8. Render Diagnostics Overlay
@@ -634,6 +741,8 @@ void Engine::ResetStage() {
     m_PortalActive = false;
     m_LevelComplete = false;
     m_LevelCompleteTimer = 0.0f;
+    m_Wave = 1;
+    m_WaveBannerTimer = 0.0f;
     m_Paused = false;
     m_Projectiles.clear();
     m_Orbs.clear();

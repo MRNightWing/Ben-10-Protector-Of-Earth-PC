@@ -55,6 +55,8 @@ private:
     bool m_LevelComplete = false;
     float m_LevelCompleteTimer = 0.0f;
     float m_GameTime = 0.0f;
+    int m_Wave = 1;
+    float m_WaveBannerTimer = 0.0f;
 
     // Combat polish, projectiles & collectibles
     struct PlayerProjectile {
@@ -62,6 +64,8 @@ private:
         Quantum::Vector3 vel;
         float life = 0.0f;
         float damage = 35.0f;
+        float gravity = 0.0f;
+        bool isSeedBomb = false;
     };
     struct EnergyOrb {
         Quantum::Vector3 pos;

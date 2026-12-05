@@ -14,10 +14,10 @@ EnemyDrone::EnemyDrone(const Quantum::Vector3& spawnPos, EnemyType type)
     , m_spawnPos(spawnPos)
     , m_velocity{0.0f, 0.0f, 0.0f}
     , m_yaw(0.0f)
-    , m_health(60.0f)
-    , m_maxHealth(60.0f)
+    , m_health(type == EnemyType::COMMANDER_DRONE ? 180.0f : 60.0f)
+    , m_maxHealth(type == EnemyType::COMMANDER_DRONE ? 180.0f : 60.0f)
     , m_stateTimer(0.0f)
-    , m_attackCooldown(1.5f)
+    , m_attackCooldown(type == EnemyType::COMMANDER_DRONE ? 1.0f : 1.5f)
     , m_flashTimer(0.0f)
     , m_animTimer(0.0f)
     , m_hoverOffset(0.0f)
@@ -55,11 +55,14 @@ void EnemyDrone::TakeDamage(float amount, const Quantum::Vector3& knockbackDir) 
         m_state = EnemyState::DEAD;
         m_stateTimer = 1.0f;
         Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_DRONE_EXPLODE);
-        std::cout << "[Enemy] Vilgax Drone destroyed!" << std::endl;
+        std::cout << (m_type == EnemyType::COMMANDER_DRONE ? "[Enemy] Commander Drone destroyed!" : "[Enemy] Vilgax Drone destroyed!") << std::endl;
     } else {
-        m_state = EnemyState::HITSTUN;
-        m_stateTimer = 0.35f;
-        m_velocity = knockbackDir * 20.0f;
+        if (m_type != EnemyType::COMMANDER_DRONE || m_state != EnemyState::ATTACK_PREP) {
+            m_state = EnemyState::HITSTUN;
+            m_stateTimer = (m_type == EnemyType::COMMANDER_DRONE) ? 0.2f : 0.35f;
+        }
+        float kbScale = (m_type == EnemyType::COMMANDER_DRONE) ? 10.0f : 20.0f;
+        m_velocity = knockbackDir * kbScale;
         Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_DRONE_HIT);
     }
 }
@@ -136,11 +139,35 @@ void EnemyDrone::Update(float dt, Player& player) {
     float dist = std::sqrt(dx * dx + dz * dz);
 
     // Drone AI State Machine
-    const float detectionRange = 90.0f;
-    const float attackRange = 35.0f;
-    const float moveSpeed = 16.0f;
+    const bool isBoss = (m_type == EnemyType::COMMANDER_DRONE);
+    const float detectionRange = isBoss ? 130.0f : 90.0f;
+    const float attackRange = isBoss ? 45.0f : 35.0f;
+    const float moveSpeed = isBoss ? 19.0f : 16.0f;
 
-    if (dist < detectionRange) {
+    if (m_state == EnemyState::ATTACK_PREP) {
+        m_yaw = std::atan2(dx, dz);
+        m_stateTimer -= dt;
+        if (m_stateTimer <= 0.0f) {
+            m_state = EnemyState::ATTACK_FIRE;
+            Quantum::Vector3 aimTarget = playerPos + Quantum::Vector3{0.0f, 4.0f, 0.0f};
+            FireLaser(aimTarget);
+            if (isBoss) {
+                // Spread volley for Commander Drone
+                float baseAngle = std::atan2(dx, dz);
+                float spread = 0.24f;
+                for (int s = -1; s <= 1; s += 2) {
+                    float a = baseAngle + s * spread;
+                    Quantum::Vector3 sideTarget{
+                        m_position.x + std::sin(a) * 30.0f,
+                        aimTarget.y,
+                        m_position.z + std::cos(a) * 30.0f
+                    };
+                    FireLaser(sideTarget);
+                }
+            }
+            m_attackCooldown = isBoss ? 1.4f : 1.8f;
+        }
+    } else if (dist < detectionRange) {
         // Face towards player
         m_yaw = std::atan2(dx, dz);
 
@@ -152,11 +179,10 @@ void EnemyDrone::Update(float dt, Player& player) {
             m_position.x += dirX * moveSpeed * dt;
             m_position.z += dirZ * moveSpeed * dt;
         } else {
-            // In attack range
+            // In attack range: telegraph before firing
             if (m_attackCooldown <= 0.0f) {
-                m_state = EnemyState::ATTACK_FIRE;
-                FireLaser(playerPos + Quantum::Vector3{0.0f, 4.0f, 0.0f});
-                m_attackCooldown = 1.8f;
+                m_state = EnemyState::ATTACK_PREP;
+                m_stateTimer = isBoss ? 0.55f : 0.45f;
             } else {
                 m_state = EnemyState::IDLE;
             }

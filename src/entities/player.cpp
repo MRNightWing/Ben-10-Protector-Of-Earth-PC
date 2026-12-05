@@ -28,6 +28,7 @@ void Player::Reset(const Quantum::Vector3& spawnPos) {
     m_currentForm = AlienForm::BEN_TENNYSON;
     m_state = PlayerState::IDLE;
     m_health = 100.0f;
+    m_invulnTimer = 0.0f;
     m_omnitrixCharge = 100.0f;
     m_isGrounded = true;
     m_stateTimer = 0.0f;
@@ -124,6 +125,7 @@ void Player::CycleAlien(int direction) {
 }
 
 void Player::TakeDamage(float amount) {
+    if (m_invulnTimer > 0.0f) return;
     m_health = std::max(0.0f, m_health - amount);
 }
 
@@ -134,6 +136,10 @@ void Player::Heal(float amount) {
 void Player::Update(float dt, const SceCtrlData& pad, float cameraYaw, float groundHeight) {
     uint32_t pressed = pad.Buttons & ~m_lastButtons;
     m_lastButtons = pad.Buttons;
+
+    if (m_invulnTimer > 0.0f) {
+        m_invulnTimer = std::max(0.0f, m_invulnTimer - dt);
+    }
 
     if (m_stateTimer > 0.0f) {
         m_stateTimer -= dt;
@@ -238,6 +244,11 @@ void Player::Update(float dt, const SceCtrlData& pad, float cameraYaw, float gro
         } else if (m_currentForm == AlienForm::CANNONBOLT) {
             m_velocity.x += std::sin(m_yaw) * 75.0f;
             m_velocity.z += std::cos(m_yaw) * 75.0f;
+        } else if (m_currentForm == AlienForm::BEN_TENNYSON) {
+            m_velocity.x += std::sin(m_yaw) * 65.0f;
+            m_velocity.z += std::cos(m_yaw) * 65.0f;
+            m_invulnTimer = 0.45f;
+            m_stateTimer = 0.35f;
         }
         Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PLAYER_SMASH);
     }

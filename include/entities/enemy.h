@@ -9,7 +9,8 @@ class Player;
 
 enum class EnemyType {
     VILGAX_DRONE,
-    ROBOT_MINION
+    ROBOT_MINION,
+    COMMANDER_DRONE
 };
 
 enum class EnemyState {

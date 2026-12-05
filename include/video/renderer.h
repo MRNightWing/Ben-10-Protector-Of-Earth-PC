@@ -57,7 +57,14 @@ struct Shockwave3D {
     u32 color = 0xFF00FF88;
 };
 
-void HAL_RenderProjectiles(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera);
+struct ProjectileVisual {
+    Quantum::Vector3 pos;
+    u32 outerColor = 0xFF0055FF;
+    u32 innerColor = 0xFF00CCFF;
+    float scale = 1.0f;
+};
+
+void HAL_RenderProjectiles(const std::vector<ProjectileVisual>& projectiles, float time, const Camera3D& camera);
 void HAL_RenderOrbs(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera);
 void HAL_RenderParticles(const std::vector<Particle3D>& particles, const Camera3D& camera);
 void HAL_RenderShockwaves(const std::vector<Shockwave3D>& shockwaves, const Camera3D& camera);

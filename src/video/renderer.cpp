@@ -851,65 +851,80 @@ void HAL_RenderEnemies(const std::vector<Game::EnemyDrone>& enemies, const Camer
             continue;
         }
 
-        float hoverY = pos.y + 6.0f + enemy.GetHoverOffset();
+        const bool isBoss = (enemy.GetType() == Game::EnemyType::COMMANDER_DRONE);
+        const bool isPrep = (enemy.GetState() == Game::EnemyState::ATTACK_PREP);
+        float s = isBoss ? 1.65f : 1.0f;
+        float hoverY = pos.y + (isBoss ? 7.5f : 6.0f) + enemy.GetHoverOffset();
 
         // Ground shadow under drone
-        RasterizeBox3D(pos.x, pos.y + 0.15f, pos.z, 3.8f, 0.12f, 3.8f,
+        RasterizeBox3D(pos.x, pos.y + 0.15f, pos.z, 3.8f * s, 0.12f, 3.8f * s,
                        yaw, 0xFF18141E, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
-        u32 droneColor = enemy.IsFlashing() ? 0xFFFFFFFF : 0xFF4A4240; // Steel grey
-        u32 eyeColor   = enemy.IsFlashing() ? 0xFFFFFFFF : 0xFF0000FF; // Vilgax Red eye
+        u32 baseBodyColor = isBoss ? 0xFF261868 : 0xFF4A4240; // Crimson Commander vs Steel grey
+        u32 droneColor = enemy.IsFlashing() ? 0xFFFFFFFF : baseBodyColor;
+        u32 eyeColor   = enemy.IsFlashing() ? 0xFFFFFFFF : (isPrep ? 0xFF00FFFF : 0xFF0000FF);
 
         // Drone Chassis (Central saucer body)
-        RasterizeBox3D(pos.x, hoverY, pos.z, 3.5f, 1.8f, 3.5f,
+        RasterizeBox3D(pos.x, hoverY, pos.z, 3.5f * s, 1.8f * s, 3.5f * s,
                        yaw, droneColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
-        // Spinning Top Rotor / Sensor Cap
-        RasterizeBox3D(pos.x, hoverY + 1.25f, pos.z, 2.2f, 0.45f, 0.7f,
-                       yaw + time * 8.0f, 0xFF282428, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        // Spinning Top Rotor / Sensor Cap (Gold crown on Commander)
+        RasterizeBox3D(pos.x, hoverY + 1.25f * s, pos.z, 2.2f * s, 0.45f * s, 0.7f * s,
+                       yaw + time * (isBoss ? 12.0f : 8.0f), isBoss ? 0xFF00C0FF : 0xFF282428,
+                       camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
-        // Glowing Vilgax Red Eye / Sensor Dome
+        // Glowing Vilgax Red Eye / Sensor Dome (telegraphs yellow-orange when ATTACK_PREP)
         float pCos = std::cos(yaw);
         float pSin = std::sin(yaw);
-        float eyeX = pos.x - pSin * 1.9f;
-        float eyeZ = pos.z + pCos * 1.9f;
-        RasterizeBox3D(eyeX, hoverY, eyeZ, 1.2f, 0.9f, 0.6f,
+        float eyeX = pos.x - pSin * 1.9f * s;
+        float eyeZ = pos.z + pCos * 1.9f * s;
+        RasterizeBox3D(eyeX, hoverY, eyeZ, 1.2f * s, 0.9f * s, 0.6f * s,
                        yaw, eyeColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-        RasterizeBox3D(eyeX, hoverY, eyeZ, 0.55f, 0.45f, 0.7f,
-                       yaw, 0xFF80CCFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(eyeX, hoverY, eyeZ, 0.55f * s, 0.45f * s, 0.7f * s,
+                       yaw, isPrep ? 0xFFFFFFFF : 0xFF80CCFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+
+        if (isPrep) {
+            float charge = (0.9f + 0.5f * std::sin(time * 35.0f)) * s;
+            RasterizeBox3D(eyeX - pSin * 0.8f * s, hoverY, eyeZ + pCos * 0.8f * s,
+                           charge, charge, charge, yaw + time * 8.0f, 0xFF00CCFF,
+                           camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        }
 
         // Side Weapon Pods
-        float podL_X = pos.x - pCos * 2.3f;
-        float podL_Z = pos.z + pSin * 2.3f;
-        float podR_X = pos.x + pCos * 2.3f;
-        float podR_Z = pos.z - pSin * 2.3f;
-        RasterizeBox3D(podL_X, hoverY - 0.4f, podL_Z, 0.8f, 0.8f, 2.2f,
-                       yaw, 0xFF2A2220, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-        RasterizeBox3D(podR_X, hoverY - 0.4f, podR_Z, 0.8f, 0.8f, 2.2f,
-                       yaw, 0xFF2A2220, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        float podL_X = pos.x - pCos * 2.3f * s;
+        float podL_Z = pos.z + pSin * 2.3f * s;
+        float podR_X = pos.x + pCos * 2.3f * s;
+        float podR_Z = pos.z - pSin * 2.3f * s;
+        u32 podColor = isBoss ? 0xFF183088 : 0xFF2A2220;
+        RasterizeBox3D(podL_X, hoverY - 0.4f * s, podL_Z, 0.8f * s, 0.8f * s, 2.2f * s,
+                       yaw, podColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(podR_X, hoverY - 0.4f * s, podR_Z, 0.8f * s, 0.8f * s, 2.2f * s,
+                       yaw, podColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
         // Pulsing Hover Thruster Glow underneath Drone
         float thrustPulse = 0.7f + 0.35f * std::sin(time * 22.0f + pos.x);
-        RasterizeBox3D(pos.x, hoverY - 1.3f, pos.z, 1.6f * thrustPulse, 0.7f * thrustPulse, 1.6f * thrustPulse,
-                       yaw + time * 5.0f, 0xFF00AAFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(pos.x, hoverY - 1.3f * s, pos.z, 1.6f * s * thrustPulse, 0.7f * s * thrustPulse, 1.6f * s * thrustPulse,
+                       yaw + time * 5.0f, isBoss ? 0xFF0055FF : 0xFF00AAFF,
+                       camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
 
         // Overhead Health Bar
         ScreenVertex hpV;
-        if (ProjectPoint(pos.x, hoverY + 3.5f, pos.z, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY, hpV)) {
-            int barW = 32;
-            int barH = 4;
+        if (ProjectPoint(pos.x, hoverY + 3.5f * s, pos.z, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY, hpV)) {
+            int barW = isBoss ? 52 : 32;
+            int barH = isBoss ? 6 : 4;
             int bx = static_cast<int>(hpV.sx - barW * 0.5f);
             int by = static_cast<int>(hpV.sy);
 
             if (bx >= 0 && bx + barW < PSP_SCREEN_WIDTH && by >= 0 && by + barH < PSP_SCREEN_HEIGHT) {
                 float hpRatio = enemy.GetHealth() / enemy.GetMaxHealth();
                 int fillW = static_cast<int>(barW * hpRatio);
+                u32 fillCol = isBoss ? 0xFF00AAFF : 0xFF0000FF;
 
                 for (int y = by; y < by + barH; ++y) {
                     for (int x = bx; x < bx + barW; ++x) {
                         int idx = y * PSP_SCREEN_BUFFER_WIDTH + x;
                         if (x < bx + fillW) {
-                            g_DebugBuffer[idx] = 0xFF0000FF; // Red HP
+                            g_DebugBuffer[idx] = fillCol;
                         } else {
                             g_DebugBuffer[idx] = 0xFF222222; // Dark background
                         }
@@ -967,8 +982,8 @@ void HAL_RenderExitPortal(const Quantum::Vector3& pos, float time, const Camera3
     }
 }
 
-void HAL_RenderProjectiles(const std::vector<Quantum::Vector3>& positions, float time, const Camera3D& camera) {
-    if (positions.empty()) return;
+void HAL_RenderProjectiles(const std::vector<ProjectileVisual>& projectiles, float time, const Camera3D& camera) {
+    if (projectiles.empty()) return;
     float cosYaw = std::cos(camera.yaw);
     float sinYaw = std::sin(camera.yaw);
     float cosPitch = std::cos(camera.pitch);
@@ -978,11 +993,13 @@ void HAL_RenderProjectiles(const std::vector<Quantum::Vector3>& positions, float
     float centerX = PSP_SCREEN_WIDTH * 0.5f;
     float centerY = PSP_SCREEN_HEIGHT * 0.5f;
 
-    for (const auto& pos : positions) {
-        RasterizeBox3D(pos.x, pos.y, pos.z, 2.2f, 2.2f, 2.2f,
-                       time * 8.0f, 0xFF0055FF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
-        RasterizeBox3D(pos.x, pos.y, pos.z, 1.3f, 1.3f, 1.3f,
-                       -time * 10.0f, 0xFF00CCFF, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+    for (const auto& proj : projectiles) {
+        const auto& pos = proj.pos;
+        float s = proj.scale;
+        RasterizeBox3D(pos.x, pos.y, pos.z, 2.2f * s, 2.2f * s, 2.2f * s,
+                       time * 8.0f, proj.outerColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
+        RasterizeBox3D(pos.x, pos.y, pos.z, 1.3f * s, 1.3f * s, 1.3f * s,
+                       -time * 10.0f, proj.innerColor, camera, cosYaw, sinYaw, cosPitch, sinPitch, focalLength, centerX, centerY);
     }
 }
 

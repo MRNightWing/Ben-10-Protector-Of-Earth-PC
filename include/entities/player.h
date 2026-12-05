@@ -44,6 +44,7 @@ public:
     float GetOmnitrixCharge() const { return m_omnitrixCharge; }
     bool IsGrounded() const { return m_isGrounded; }
     bool IsAttacking() const { return m_state == PlayerState::ATTACK_LIGHT || m_state == PlayerState::ATTACK_HEAVY; }
+    bool IsInvulnerable() const { return m_invulnTimer > 0.0f; }
     float GetAttackDamage() const;
     float GetAttackRadius() const;
 
@@ -74,6 +75,7 @@ private:
     bool m_isGrounded;
 
     float m_stateTimer;
+    float m_invulnTimer = 0.0f;
     uint32_t m_lastButtons;
     bool m_specialTriggered = false;
 
