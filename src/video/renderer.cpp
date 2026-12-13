@@ -128,20 +128,19 @@ bool HAL_PollWindowEvents() {
             if (event.key.keysym.sym == SDLK_ESCAPE) {
                 if (HAL_IsMouseCaptured()) {
                     HAL_SetMouseCaptured(false);
-                } else {
-                    return false;
                 }
+                HAL_TriggerPausePressed();
             }
             if (event.key.keysym.sym == SDLK_v) {
                 g_WireframeMode = !g_WireframeMode;
                 printf("[Renderer] Wireframe mode: %s\n", g_WireframeMode ? "ENABLED" : "DISABLED (Solid Shading)");
             }
-            if (event.key.keysym.sym == SDLK_m) {
+            if (event.key.keysym.sym == SDLK_F1 && HAL_IsMouseCaptureAllowed()) {
                 HAL_SetMouseCaptured(!HAL_IsMouseCaptured());
             }
         }
         if (event.type == SDL_MOUSEBUTTONDOWN) {
-            if (event.button.button == SDL_BUTTON_LEFT && !HAL_IsMouseCaptured()) {
+            if (event.button.button == SDL_BUTTON_LEFT && HAL_IsMouseCaptureAllowed() && !HAL_IsMouseCaptured()) {
                 HAL_SetMouseCaptured(true);
             }
         }
@@ -1072,70 +1071,93 @@ void HAL_RenderShockwaves(const std::vector<Shockwave3D>& shockwaves, const Came
     }
 }
 
+void HAL_DrawPanel(int x, int y, int w, int h, u32 fillABGR, u32 borderABGR) {
+    if (g_DebugBuffer.empty()) return;
+    int x0 = std::max(0, x);
+    int y0 = std::max(0, y);
+    int x1 = std::min(PSP_SCREEN_WIDTH - 1, x + w - 1);
+    int y1 = std::min(PSP_SCREEN_HEIGHT - 1, y + h - 1);
+
+    u8 alpha = static_cast<u8>((fillABGR >> 24) & 0xFF);
+    u8 fr = static_cast<u8>(fillABGR & 0xFF);
+    u8 fg = static_cast<u8>((fillABGR >> 8) & 0xFF);
+    u8 fb = static_cast<u8>((fillABGR >> 16) & 0xFF);
+
+    for (int py = y0; py <= y1; ++py) {
+        int row = py * PSP_SCREEN_BUFFER_WIDTH;
+        for (int px = x0; px <= x1; ++px) {
+            bool isBorder = (px == x || px == x + w - 1 || py == y || py == y + h - 1);
+            if (isBorder && (borderABGR >> 24) != 0) {
+                g_DebugBuffer[row + px] = borderABGR;
+            } else if (alpha == 255) {
+                g_DebugBuffer[row + px] = fillABGR;
+            } else if (alpha > 0) {
+                u32 dst = g_DebugBuffer[row + px];
+                u8 dr = static_cast<u8>(dst & 0xFF);
+                u8 dg = static_cast<u8>((dst >> 8) & 0xFF);
+                u8 db = static_cast<u8>((dst >> 16) & 0xFF);
+                u8 inv = static_cast<u8>(255 - alpha);
+                u8 r = static_cast<u8>((fr * alpha + dr * inv) >> 8);
+                u8 g = static_cast<u8>((fg * alpha + dg * inv) >> 8);
+                u8 b = static_cast<u8>((fb * alpha + db * inv) >> 8);
+                g_DebugBuffer[row + px] = 0xFF000000 | (b << 16) | (g << 8) | r;
+            }
+        }
+    }
+}
+
 void HAL_RenderHUD(const Game::Player& player) {
+    // Translucent HUD Panel (Top Left)
+    HAL_DrawPanel(6, 6, 126, 62, 0xB810141C, 0xFF336655);
+
     // 1. Health Bar (Top Left)
-    int hpX = 10;
-    int hpY = 10;
-    int barW = 100;
-    int barH = 8;
+    int hpX = 12;
+    int hpY = 12;
+    int barW = 112;
+    int barH = 7;
 
-    // Background border
-    for (int y = hpY - 1; y <= hpY + barH; ++y) {
-        for (int x = hpX - 1; x <= hpX + barW; ++x) {
-            if (x >= 0 && x < PSP_SCREEN_WIDTH && y >= 0 && y < PSP_SCREEN_HEIGHT) {
-                if (x == hpX - 1 || x == hpX + barW || y == hpY - 1 || y == hpY + barH) {
-                    g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFFFFFFFF; // White border
-                } else {
-                    g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFF330000; // Dark red empty
-                }
-            }
-        }
+    float hpRatio = std::clamp(player.GetHealth() / std::max(1.0f, player.GetMaxHealth()), 0.0f, 1.0f);
+    u32 hpColor = 0xFF00D840;
+    if (hpRatio <= 0.25f) hpColor = 0xFF2020FF;
+    else if (hpRatio <= 0.5f) hpColor = 0xFF00CCFF;
+
+    HAL_DrawPanel(hpX - 1, hpY - 1, barW + 2, barH + 2, 0xFF1A0808, 0xFFAAAAAA);
+    int fillW = static_cast<int>(hpRatio * barW);
+    if (fillW > 0) {
+        HAL_DrawPanel(hpX, hpY, fillW, barH, hpColor, 0x00000000);
     }
 
-    // Filled health
-    int fillW = static_cast<int>((player.GetHealth() / player.GetMaxHealth()) * barW);
-    fillW = std::clamp(fillW, 0, barW);
-    for (int y = hpY; y < hpY + barH; ++y) {
-        for (int x = hpX; x < hpX + fillW; ++x) {
-            if (x >= 0 && x < PSP_SCREEN_WIDTH && y >= 0 && y < PSP_SCREEN_HEIGHT) {
-                g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFF00D000; // Bright green HP
-            }
-        }
-    }
-
-    HAL_DrawString(hpX, hpY + 10, "BEN 10 HP", 0xFF00FF00);
+    char hpBuf[32];
+    std::snprintf(hpBuf, sizeof(hpBuf), "HP %d/%d%s",
+                  static_cast<int>(std::ceil(player.GetHealth())),
+                  static_cast<int>(player.GetMaxHealth()),
+                  player.IsInvulnerable() ? " [INV]" : "");
+    HAL_DrawString(hpX, hpY + 9, hpBuf, player.IsInvulnerable() ? 0xFF00FFFF : 0xFF88FFAA);
 
     // 2. Omnitrix Energy Bar
-    int omX = 10;
-    int omY = 30;
-    int omFillW = static_cast<int>((player.GetOmnitrixCharge() / 100.0f) * barW);
-    omFillW = std::clamp(omFillW, 0, barW);
+    int omX = 12;
+    int omY = 32;
+    int omFillW = static_cast<int>(std::clamp(player.GetOmnitrixCharge() / 100.0f, 0.0f, 1.0f) * barW);
 
-    for (int y = omY - 1; y <= omY + barH; ++y) {
-        for (int x = omX - 1; x <= omX + barW; ++x) {
-            if (x >= 0 && x < PSP_SCREEN_WIDTH && y >= 0 && y < PSP_SCREEN_HEIGHT) {
-                if (x == omX - 1 || x == omX + barW || y == omY - 1 || y == omY + barH) {
-                    g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFFFFFFFF;
-                } else {
-                    g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFF002222;
-                }
-            }
-        }
+    HAL_DrawPanel(omX - 1, omY - 1, barW + 2, barH + 2, 0xFF061A1A, 0xFFAAAAAA);
+    if (omFillW > 0) {
+        HAL_DrawPanel(omX, omY, omFillW, barH, 0xFF00FF7F, 0x00000000);
     }
 
-    for (int y = omY; y < omY + barH; ++y) {
-        for (int x = omX; x < omX + omFillW; ++x) {
-            if (x >= 0 && x < PSP_SCREEN_WIDTH && y >= 0 && y < PSP_SCREEN_HEIGHT) {
-                g_DebugBuffer[y * PSP_SCREEN_BUFFER_WIDTH + x] = 0xFF00FF7F; // Omnitrix Neon Green
-            }
-        }
+    // Active Alien Name & Special Hint
+    const char* skillHint = "DODGE";
+    switch (player.GetCurrentForm()) {
+        case Game::AlienForm::FOUR_ARMS: skillHint = "SLAM"; break;
+        case Game::AlienForm::HEATBLAST: skillHint = "FIRE"; break;
+        case Game::AlienForm::XLR8:      skillHint = "DASH"; break;
+        case Game::AlienForm::WILDVINE:  skillHint = "BOMB"; break;
+        default: break;
     }
-
-    // Active Alien Name & State
     char statusBuf[64];
-    std::snprintf(statusBuf, sizeof(statusBuf), "FORM: %s", player.GetFormName());
-    HAL_DrawString(omX, omY + 10, statusBuf, player.GetFormPrimaryColor());
+    std::snprintf(statusBuf, sizeof(statusBuf), "%s [%s]", player.GetFormName(), skillHint);
+    HAL_DrawString(omX, omY + 9, statusBuf, player.GetFormPrimaryColor());
 
     // 3. Controls Legend (Bottom)
-    HAL_DrawString(10, PSP_SCREEN_HEIGHT - 12, "WASD:MOVE SPACE:JUMP LMB:HIT RMB:SKILL Q/E:ALIEN C:CAM M:MUTE P:PAUSE R:RETRY", 0xFFAAAAAA);
+    HAL_DrawPanel(4, PSP_SCREEN_HEIGHT - 16, PSP_SCREEN_WIDTH - 8, 13, 0xB00C1018, 0xFF2B3D4F);
+    HAL_DrawString(8, PSP_SCREEN_HEIGHT - 13, "WASD:MOVE  SPACE:JUMP  LMB:HIT  RMB:SKILL  Q/E:ALIEN  C:CAM  M:BGM  ESC:PAUSE", 0xFFD0D8E0);
 }

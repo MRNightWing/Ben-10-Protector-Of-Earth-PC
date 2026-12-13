@@ -69,3 +69,4 @@ void HAL_RenderOrbs(const std::vector<Quantum::Vector3>& positions, float time, 
 void HAL_RenderParticles(const std::vector<Particle3D>& particles, const Camera3D& camera);
 void HAL_RenderShockwaves(const std::vector<Shockwave3D>& shockwaves, const Camera3D& camera);
 void HAL_DrawString(int x, int y, const char* str, u32 color);
+void HAL_DrawPanel(int x, int y, int w, int h, u32 fillABGR, u32 borderABGR);

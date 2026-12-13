@@ -36,12 +36,18 @@ private:
     bool m_TitleScreen = true;
     bool m_Paused = false;
     bool m_ClassicCameraMode = false;
+    int  m_TitleSelection = 0;
+    int  m_PauseSelection = 0;
+    u32  m_PrevButtons = 0;
     u32  m_FrameCounter = 0;
 
     Camera3D m_Camera;
     float m_CamYaw = 0.0f;
     float m_CamPitch = 0.28f;
     float m_CamDist = 52.0f;
+    float m_CurrentCamPitch = 0.28f;
+    float m_CurrentCamDist = 52.0f;
+    float m_LastPlayerHP = 100.0f;
     std::string m_InitialLevel = "11_01";
 
     Game::Player m_Player;

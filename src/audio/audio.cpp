@@ -69,6 +69,8 @@ static std::vector<int16_t> SynthesizeSFX(SoundID id) {
     case SFX_DRONE_EXPLODE: duration = 0.65f; break;
     case SFX_PORTAL_ACTIVE: duration = 0.80f; break;
     case SFX_LEVEL_COMPLETE: duration = 1.20f; break;
+    case SFX_MENU_MOVE: duration = 0.045f; break;
+    case SFX_PLAYER_HIT: duration = 0.22f; break;
     default: duration = 0.1f; break;
     }
 
@@ -156,6 +158,18 @@ static std::vector<int16_t> SynthesizeSFX(SoundID id) {
             sampleVal = horn * 0.5f * (1.0f - progress * 0.5f);
             break;
         }
+        case SFX_MENU_MOVE: {
+            float f = 520.0f + 220.0f * progress;
+            sampleVal = std::sin(2.0f * 3.14159f * f * t) * 0.35f * (1.0f - progress);
+            break;
+        }
+        case SFX_PLAYER_HIT: {
+            float f = 140.0f * (1.0f - progress * 0.65f);
+            float thud = std::sin(2.0f * 3.14159f * f * t);
+            float noise = ((float)(rand() % 2000 - 1000) / 1000.0f) * 0.45f * (1.0f - progress);
+            sampleVal = (thud * 0.65f + noise) * (1.0f - progress);
+            break;
+        }
         }
 
         int16_t s = (int16_t)(std::clamp(sampleVal, -1.0f, 1.0f) * 28000.0f);
@@ -211,7 +225,8 @@ static void AudioCallback(void* userdata, Uint8* stream, int len) {
                 hat = ((float)(rand() % 2000 - 1000) / 1000.0f) * 0.03f * (1.0f - beatProgress / 0.2f);
             }
 
-            int16_t musicSample = (int16_t)((leadVal + bassVal + hat) * 32767.0f);
+            float musicGain = AudioEngine::Instance().IsMusicDucked() ? 0.35f : 1.0f;
+            int16_t musicSample = (int16_t)((leadVal + bassVal + hat) * musicGain * 32767.0f);
             out[i * 2 + 0] = musicSample;
             out[i * 2 + 1] = musicSample;
         }

@@ -11,6 +11,7 @@ static float g_MouseDx = 0.0f;
 static float g_MouseDy = 0.0f;
 static float g_MouseWheel = 0.0f;
 static bool  g_MouseCaptured = false;
+static bool  g_MouseCaptureAllowed = true;
 
 extern "C" {
 
@@ -184,6 +185,17 @@ bool HAL_IsMouseCaptured() {
     return g_MouseCaptured;
 }
 
+void HAL_SetMouseCaptureAllowed(bool allowed) {
+    g_MouseCaptureAllowed = allowed;
+    if (!allowed && g_MouseCaptured) {
+        HAL_SetMouseCaptured(false);
+    }
+}
+
+bool HAL_IsMouseCaptureAllowed() {
+    return g_MouseCaptureAllowed;
+}
+
 bool g_CamTogglePressed = false;
 bool g_PausePressed = false;
 bool g_RestartPressed = false;
@@ -199,6 +211,10 @@ bool HAL_ConsumePausePressed() {
     bool v = g_PausePressed;
     g_PausePressed = false;
     return v;
+}
+
+void HAL_TriggerPausePressed() {
+    g_PausePressed = true;
 }
 
 bool HAL_ConsumeRestartPressed() {

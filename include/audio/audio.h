@@ -15,6 +15,8 @@ enum SoundID {
     SFX_DRONE_EXPLODE = 7,
     SFX_PORTAL_ACTIVE = 8,
     SFX_LEVEL_COMPLETE = 9,
+    SFX_MENU_MOVE = 10,
+    SFX_PLAYER_HIT = 11,
     SFX_COUNT
 };
 
@@ -28,6 +30,8 @@ public:
     void PlaySFX(SoundID id);
     void SetMusicEnabled(bool enabled);
     bool IsMusicEnabled() const { return m_MusicEnabled; }
+    void SetMusicDucked(bool ducked) { m_MusicDucked = ducked; }
+    bool IsMusicDucked() const { return m_MusicDucked; }
 
     // Decompiled PSP Quantum Engine compatibility hooks
     void StreamTrack(const char* trackName);
@@ -39,6 +43,7 @@ private:
 
     bool m_Initialized = false;
     bool m_MusicEnabled = true;
+    bool m_MusicDucked = false;
     u32  m_DeviceID = 0;
 };
 

@@ -115,25 +115,56 @@ void Engine::Tick(float dt) {
     SceCtrlData pad;
     sceCtrlReadBufferPositive(&pad, 1);
 
+    u32 newlyPressed = pad.Buttons & ~m_PrevButtons;
+    m_PrevButtons = pad.Buttons;
+
+    static bool s_PrevStickUp = false;
+    static bool s_PrevStickDown = false;
+    bool stickUp = (pad.Ly < 60);
+    bool stickDown = (pad.Ly > 196);
+    bool menuUp = (newlyPressed & PSP_CTRL_UP) || (stickUp && !s_PrevStickUp);
+    bool menuDown = (newlyPressed & PSP_CTRL_DOWN) || (stickDown && !s_PrevStickDown);
+    bool menuConfirm = (newlyPressed & (PSP_CTRL_CROSS | PSP_CTRL_START)) != 0;
+    s_PrevStickUp = stickUp;
+    s_PrevStickDown = stickDown;
+
     // Exit shortcut: Select + Start
     if ((pad.Buttons & PSP_CTRL_SELECT) && (pad.Buttons & PSP_CTRL_START)) {
         printf("[Engine] Select + Start pressed. Exiting.\n");
         m_Running = false;
     }
 
-    // PC Hotkeys: Camera Mode (C), Pause (P), Restart (R), Mute (M)
+    bool gameplayActive = !m_TestMode && !m_TitleScreen && !m_Paused &&
+                          !m_LevelComplete && m_Player.GetHealth() > 0.0f;
+    HAL_SetMouseCaptureAllowed(gameplayActive);
+    Audio::AudioEngine::Instance().SetMusicDucked(m_TitleScreen || m_Paused || m_Player.GetHealth() <= 0.0f);
+
+    // PC Hotkeys: Camera Mode (C), Pause (P/ESC), Restart (R), Mute (M)
     if (HAL_ConsumeCameraTogglePressed() && !m_TitleScreen) {
         m_ClassicCameraMode = !m_ClassicCameraMode;
         if (m_ClassicCameraMode) {
             m_CamYaw = 0.0f;
             m_CamPitch = 0.36f;
             m_CamDist = 64.0f;
+        } else {
+            m_CamPitch = 0.28f;
+            m_CamDist = 52.0f;
         }
         printf("[Engine] Camera Mode -> %s\n", m_ClassicCameraMode ? "2.5D CLASSIC" : "3D ORBIT");
     }
-    if (HAL_ConsumePausePressed() && !m_TestMode && !m_TitleScreen) {
-        m_Paused = !m_Paused;
-        printf("[Engine] %s\n", m_Paused ? "Paused" : "Resumed");
+    if (HAL_ConsumePausePressed() && !m_TestMode) {
+        if (m_TitleScreen) {
+            m_Running = false;
+        } else if (m_Player.GetHealth() <= 0.0f || m_LevelComplete) {
+            ResetStage();
+            m_TitleScreen = true;
+            m_TitleSelection = 0;
+        } else {
+            m_Paused = !m_Paused;
+            if (m_Paused) m_PauseSelection = 0;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_MENU_MOVE);
+            printf("[Engine] %s\n", m_Paused ? "Paused" : "Resumed");
+        }
     }
     if (HAL_ConsumeRestartPressed() && !m_TestMode && !m_TitleScreen) {
         ResetStage();
@@ -146,12 +177,73 @@ void Engine::Tick(float dt) {
     }
 
     if (m_TitleScreen) {
-        m_CamYaw += dt * 0.28f;
-        if (pad.Buttons & (PSP_CTRL_CROSS | PSP_CTRL_START | PSP_CTRL_SQUARE)) {
-            m_TitleScreen = false;
+        m_CamYaw += dt * 0.24f;
+        if (menuUp) {
+            m_TitleSelection = (m_TitleSelection + 3) % 4;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_MENU_MOVE);
+        } else if (menuDown) {
+            m_TitleSelection = (m_TitleSelection + 1) % 4;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_MENU_MOVE);
+        } else if (menuConfirm) {
             Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
-            printf("[Engine] Game Started!\n");
+            if (m_TitleSelection == 0) {
+                bool camMode = m_ClassicCameraMode;
+                ResetStage();
+                m_ClassicCameraMode = camMode;
+                m_TitleScreen = false;
+                printf("[Engine] Game Started!\n");
+            } else if (m_TitleSelection == 1) {
+                m_ClassicCameraMode = !m_ClassicCameraMode;
+                if (m_ClassicCameraMode) {
+                    m_CamYaw = 0.0f;
+                    m_CamPitch = 0.36f;
+                    m_CamDist = 64.0f;
+                } else {
+                    m_CamPitch = 0.28f;
+                    m_CamDist = 52.0f;
+                }
+            } else if (m_TitleSelection == 2) {
+                Audio::AudioEngine::Instance().SetMusicEnabled(!Audio::AudioEngine::Instance().IsMusicEnabled());
+            } else if (m_TitleSelection == 3) {
+                m_Running = false;
+            }
         }
+    } else if (m_Paused) {
+        if (menuUp) {
+            m_PauseSelection = (m_PauseSelection + 5) % 6;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_MENU_MOVE);
+        } else if (menuDown) {
+            m_PauseSelection = (m_PauseSelection + 1) % 6;
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_MENU_MOVE);
+        } else if (menuConfirm) {
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
+            if (m_PauseSelection == 0) {
+                m_Paused = false;
+            } else if (m_PauseSelection == 1) {
+                ResetStage();
+            } else if (m_PauseSelection == 2) {
+                m_ClassicCameraMode = !m_ClassicCameraMode;
+                if (m_ClassicCameraMode) {
+                    m_CamYaw = 0.0f;
+                    m_CamPitch = 0.36f;
+                    m_CamDist = 64.0f;
+                } else {
+                    m_CamPitch = 0.28f;
+                    m_CamDist = 52.0f;
+                }
+            } else if (m_PauseSelection == 3) {
+                Audio::AudioEngine::Instance().SetMusicEnabled(!Audio::AudioEngine::Instance().IsMusicEnabled());
+            } else if (m_PauseSelection == 4) {
+                ResetStage();
+                m_TitleScreen = true;
+                m_TitleSelection = 0;
+            } else if (m_PauseSelection == 5) {
+                m_Running = false;
+            }
+        }
+    } else if ((m_Player.GetHealth() <= 0.0f || m_LevelComplete) && !m_TestMode && menuConfirm) {
+        Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_OMNITRIX_SELECT);
+        ResetStage();
     }
 
     // PC Mouse Orbit Camera Input (Mouse Look + Scroll Zoom)
@@ -502,18 +594,28 @@ void Engine::Tick(float dt) {
         if (m_LevelComplete) {
             m_LevelCompleteTimer -= dt;
         }
+
+        if (m_Player.GetHealth() < m_LastPlayerHP - 0.1f) {
+            Audio::AudioEngine::Instance().PlaySFX(Audio::SFX_PLAYER_HIT);
+            m_CameraShake = std::max(m_CameraShake, 0.9f);
+        }
+        m_LastPlayerHP = m_Player.GetHealth();
     }
 
     const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
 
     // Smooth Third-Person Orbit Camera with Level Raycast Clipping
-    const auto& pPos = m_Player.GetPosition();
-    float targetX = pPos.x;
-    float targetY = pPos.y + 8.0f;
-    float targetZ = pPos.z;
+    m_CurrentCamDist += (m_CamDist - m_CurrentCamDist) * std::min(1.0f, 8.0f * dt);
+    m_CurrentCamPitch += (m_CamPitch - m_CurrentCamPitch) * std::min(1.0f, 8.0f * dt);
 
-    float horizDist = m_CamDist * std::cos(m_CamPitch);
-    float vertDist  = m_CamDist * std::sin(m_CamPitch);
+    const auto& pPos = m_Player.GetPosition();
+    float lookAhead = (m_TitleScreen || m_ClassicCameraMode) ? 0.0f : 3.5f;
+    float targetX = pPos.x + std::sin(m_Player.GetYaw()) * lookAhead;
+    float targetY = pPos.y + 8.0f;
+    float targetZ = pPos.z + std::cos(m_Player.GetYaw()) * lookAhead;
+
+    float horizDist = m_CurrentCamDist * std::cos(m_CurrentCamPitch);
+    float vertDist  = m_CurrentCamDist * std::sin(m_CurrentCamPitch);
     float desiredCamX = targetX - std::sin(m_CamYaw) * horizDist;
     float desiredCamZ = targetZ - std::cos(m_CamYaw) * horizDist;
     float desiredCamY = targetY + vertDist;
@@ -605,15 +707,35 @@ void Engine::Render() {
     HAL_RenderParticles(m_Particles, m_Camera);
 
     if (m_TitleScreen) {
-        HAL_DrawString(135, 84, "BEN 10: PROTECTOR OF EARTH", 0xFF00FF88);
-        HAL_DrawString(105, 102, "QUANTUM ENGINE - NATIVE PC PORT (STAGE 1-1)", 0xFF88CCFF);
-        HAL_DrawString(105, 140, "PRESS SPACE, ENTER OR CLICK TO START", 0xFF00FFFF);
-        HAL_DrawString(55, 195, "WASD:MOVE  SPACE:JUMP  LMB/RMB:ATTACK  Q/E:ALIEN  C:CAM", 0xFFCCCCCC);
+        HAL_DrawPanel(78, 52, 324, 174, 0xCC0B1018, 0xFF00FF88);
+        HAL_DrawString(148, 66, "BEN 10: PROTECTOR OF EARTH", 0xFF00FF88);
+        HAL_DrawString(120, 82, "QUANTUM ENGINE - NATIVE PC PORT (11_01)", 0xFF88CCFF);
+
+        const char* camLabel = m_ClassicCameraMode ? "CAMERA: 2.5D CLASSIC" : "CAMERA: 3D ORBIT";
+        const char* bgmLabel = Audio::AudioEngine::Instance().IsMusicEnabled() ? "BGM: ON" : "BGM: OFF";
+        const char* opts[4] = { "START GAME", camLabel, bgmLabel, "EXIT" };
+
+        for (int i = 0; i < 4; ++i) {
+            int y = 108 + i * 18;
+            bool sel = (i == m_TitleSelection);
+            if (sel) {
+                HAL_DrawPanel(122, y - 3, 236, 14, 0xCC183A28, 0xFF00FF88);
+            }
+            char line[64];
+            snprintf(line, sizeof(line), "%s %s", sel ? ">" : " ", opts[i]);
+            HAL_DrawString(140, y, line, sel ? 0xFF00FFFF : 0xFFDDDDDD);
+        }
+
+        HAL_DrawString(96, 194, "W/S OR UP/DOWN: SELECT   ENTER/SPACE: CONFIRM", 0xFFAAAAAA);
+        HAL_DrawString(92, 208, "IN-GAME: WASD MOVE  LMB/RMB FIGHT  Q/E ALIEN", 0xFF88AAAA);
         return;
     }
 
     // 6. Render Game HUD (Ben 10 HP, Omnitrix, Alien Indicator)
     HAL_RenderHUD(m_Player);
+
+    // 7. Render Diagnostics & Objective Overlay
+    RenderDebugOverlay();
 
     int totalSecs = static_cast<int>(m_StageTime);
     int mins = totalSecs / 60;
@@ -622,69 +744,89 @@ void Engine::Render() {
     snprintf(summaryBuf, sizeof(summaryBuf), "SCORE:%d  BEST COMBO:x%d  TIME:%02d:%02d",
              m_Score, m_BestCombo, mins, secs);
 
-    // 7. Render Status Banners (Pause / Defeat / Victory)
+    // 8. Render Status Banners (Pause / Defeat / Victory)
     if (m_Paused) {
-        HAL_DrawString(155, 118, "PAUSED - PRESS P TO RESUME", 0xFF00FFFF);
-    } else if (m_Player.GetHealth() <= 0.0f) {
-        HAL_DrawString(125, 106, "OMNITRIX DEPLETED - DEFEATED!", 0xFF0000FF);
-        HAL_DrawString(100, 124, summaryBuf, 0xFFFFFFFF);
-        HAL_DrawString(165, 142, "PRESS R TO RETRY", 0xFF88CCFF);
-    } else if (m_LevelComplete) {
-        HAL_DrawString(160, 104, "STAGE 1-1 CLEARED!", 0xFF00FF00);
-        HAL_DrawString(100, 122, summaryBuf, 0xFF00FFFF);
-        HAL_DrawString(130, 138, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
-        HAL_DrawString(170, 154, "PRESS R TO REPLAY", 0xFF88CCFF);
-    } else if (m_WaveBannerTimer > 0.0f) {
-        HAL_DrawString(145, 76, "WAVE 2: COMMANDER DRONE!", 0xFF00CCFF);
-    }
+        HAL_DrawPanel(112, 54, 256, 152, 0xD40B1018, 0xFF00FFFF);
+        HAL_DrawString(212, 64, "PAUSED", 0xFF00FFFF);
 
-    // 8. Render Diagnostics Overlay
-    RenderDebugOverlay();
+        const char* camLabel = m_ClassicCameraMode ? "CAMERA: 2.5D CLASSIC" : "CAMERA: 3D ORBIT";
+        const char* bgmLabel = Audio::AudioEngine::Instance().IsMusicEnabled() ? "BGM: ON" : "BGM: OFF";
+        const char* opts[6] = {
+            "RESUME",
+            "RESTART STAGE",
+            camLabel,
+            bgmLabel,
+            "RETURN TO TITLE",
+            "QUIT GAME"
+        };
+
+        for (int i = 0; i < 6; ++i) {
+            int y = 84 + i * 17;
+            bool sel = (i == m_PauseSelection);
+            if (sel) {
+                HAL_DrawPanel(130, y - 3, 220, 13, 0xCC183040, 0xFF00FFFF);
+            }
+            char line[64];
+            snprintf(line, sizeof(line), "%s %s", sel ? ">" : " ", opts[i]);
+            HAL_DrawString(146, y, line, sel ? 0xFF00FF88 : 0xFFDDDDDD);
+        }
+        HAL_DrawString(128, 190, "ESC/P: RESUME   ENTER/SPACE: SELECT", 0xFFAAAAAA);
+    } else if (m_Player.GetHealth() <= 0.0f) {
+        HAL_DrawPanel(84, 86, 312, 82, 0xD4180A0C, 0xFF2020FF);
+        HAL_DrawString(138, 98, "OMNITRIX DEPLETED - DEFEATED!", 0xFF4444FF);
+        HAL_DrawString(104, 118, summaryBuf, 0xFFFFFFFF);
+        HAL_DrawString(114, 140, "ENTER / R: RETRY     ESC: TITLE", 0xFF88CCFF);
+    } else if (m_LevelComplete) {
+        HAL_DrawPanel(84, 82, 312, 92, 0xD40A1A10, 0xFF00FF88);
+        HAL_DrawString(166, 94, "STAGE 1-1 CLEARED!", 0xFF00FF88);
+        HAL_DrawString(104, 114, summaryBuf, 0xFF00FFFF);
+        HAL_DrawString(124, 132, "NEXT AREA: 11_02 CATSKILL MOUNTAINS", 0xFFFFFFFF);
+        HAL_DrawString(112, 150, "ENTER / R: REPLAY    ESC: TITLE", 0xFF88CCFF);
+    } else if (m_WaveBannerTimer > 0.0f) {
+        HAL_DrawPanel(128, 56, 224, 20, 0xCC0A1824, 0xFF00CCFF);
+        HAL_DrawString(154, 62, "WAVE 2: COMMANDER DRONE!", 0xFF00CCFF);
+    }
 }
 
 void Engine::RenderDebugOverlay() {
     u32* fb = HAL_GetDebugFramebuffer();
     if (!fb) return;
 
-    // Header HUD
-    HAL_DrawString(120, 10, "BEN 10: PROTECTOR OF EARTH [QUANTUM ENGINE PC]", 0xFF00FF88);
+    int aliveDrones = 0;
+    for (const auto& e : m_Enemies) if (!e.IsDead()) aliveDrones++;
 
-    const Quantum::LevelMap* map = Quantum::StreamManager::Instance().GetCurrentMap();
-    if (map) {
-        int aliveDrones = 0;
-        for (const auto& e : m_Enemies) if (!e.IsDead()) aliveDrones++;
+    // Top-center objective & wave panel
+    HAL_DrawPanel(138, 6, 228, 36, 0xB810141C, 0xFF2B4C5E);
+    char waveBuf[64];
+    snprintf(waveBuf, sizeof(waveBuf), "STAGE 1-1 | WAVE %d/2 | DRONES:%d", m_Wave, aliveDrones);
+    HAL_DrawString(144, 11, waveBuf, 0xFF00FF88);
 
-        char buf[128];
-        snprintf(buf, sizeof(buf), "LEVEL: %s | DRONES: %d ALIVE | SHADING: %s",
-                 map->levelName.c_str(),
-                 aliveDrones,
-                 HAL_GetWireframeMode() ? "WIREFRAME" : "SOLID SHADED (Z-BUFFER)");
-        HAL_DrawString(120, 22, buf, 0xFFFFFFFF);
-    }
-
-    // Player form, camera & score stats
-    char pBuf[128];
-    snprintf(pBuf, sizeof(pBuf), "FORM:%s CAM:%s SCORE:%d",
-             m_Player.GetFormName(),
-             m_ClassicCameraMode ? "2.5D" : "3D",
-             m_Score);
-    HAL_DrawString(120, 34, pBuf, 0xFF88CCFF);
-
-    // Mission Objective + Combo / Audio Status
     if (m_LevelComplete) {
-        HAL_DrawString(120, 46, "OBJECTIVE: MISSION COMPLETE! BEACON SECURED", 0xFF00FF00);
+        HAL_DrawString(144, 25, "OBJ: MISSION COMPLETE!", 0xFF00FF00);
     } else if (m_PortalActive) {
-        HAL_DrawString(120, 46, "OBJECTIVE: ALL DRONES CLEARED! PROCEED TO PORTAL BEACON", 0xFF00FF7F);
+        HAL_DrawString(144, 25, "OBJ: ENTER EXIT PORTAL BEACON", 0xFF00FF7F);
     } else {
-        HAL_DrawString(120, 46, "OBJECTIVE: DEFEAT ALL VILGAX DRONES IN CANYON", 0xFFFFAA00);
+        HAL_DrawString(144, 25, "OBJ: DEFEAT ALL VILGAX DRONES", 0xFFFFAA00);
     }
+
+    // Top-right score, time & mode pill
+    HAL_DrawPanel(370, 6, 104, 36, 0xB810141C, 0xFF2B4C5E);
+    int totalSecs = static_cast<int>(m_StageTime);
+    char rightTop[48];
+    snprintf(rightTop, sizeof(rightTop), "SCR:%d %02d:%02d", m_Score, totalSecs / 60, totalSecs % 60);
+    HAL_DrawString(375, 11, rightTop, 0xFF88CCFF);
+
+    char rightBot[48];
+    snprintf(rightBot, sizeof(rightBot), "CAM:%s BGM:%s",
+             m_ClassicCameraMode ? "2.5D" : "3D",
+             Audio::AudioEngine::Instance().IsMusicEnabled() ? "ON" : "OFF");
+    HAL_DrawString(375, 25, rightBot, 0xFFCCCCCC);
+
     if (m_ComboCount >= 2) {
+        HAL_DrawPanel(6, 72, 92, 16, 0xC0101824, 0xFF00CCFF);
         char cBuf[32];
         snprintf(cBuf, sizeof(cBuf), "COMBO x%d!", m_ComboCount);
-        HAL_DrawString(10, 52, cBuf, 0xFF00CCFF);
-    }
-    if (!Audio::AudioEngine::Instance().IsMusicEnabled()) {
-        HAL_DrawString(410, 10, "BGM:OFF", 0xFF8888FF);
+        HAL_DrawString(12, 76, cBuf, 0xFF00CCFF);
     }
 
     // Analog Stick Input Visualizer (Bottom-Right radar)
@@ -744,6 +886,8 @@ void Engine::ResetStage() {
     m_Wave = 1;
     m_WaveBannerTimer = 0.0f;
     m_Paused = false;
+    m_PauseSelection = 0;
+    m_LastPlayerHP = m_Player.GetMaxHealth();
     m_Projectiles.clear();
     m_Orbs.clear();
     m_Particles.clear();
@@ -756,6 +900,8 @@ void Engine::ResetStage() {
     m_StageTime = 0.0f;
     m_CameraShake = 0.0f;
 
+    m_CurrentCamPitch = m_ClassicCameraMode ? 0.36f : m_CamPitch;
+    m_CurrentCamDist = m_ClassicCameraMode ? 64.0f : m_CamDist;
     m_Camera.yaw = m_ClassicCameraMode ? 0.0f : m_CamYaw;
     m_Camera.pitch = m_ClassicCameraMode ? 0.36f : 0.25f;
     m_Camera.fov = 60.0f;
