@@ -21,6 +21,8 @@ struct ThreadInfo {
     uint32_t init_priority = 0;
     uint32_t stack_size = 0;
     uint32_t attr = 0;
+    uint32_t arglen = 0;
+    uint32_t argp = 0;
     std::string name;
 };
 
@@ -38,7 +40,9 @@ struct PspHleState {
     uint32_t heap_cursor = kHeapStart;
     uint32_t next_uid = 1;
     uint32_t vblank_count = 0;
+    uint32_t max_vblanks = 0;
     uint64_t stub_call_count = 0;
+    uint64_t max_stub_calls = 0;
     uint64_t indirect_call_count = 0;
     uint64_t unhandled_insn_count = 0;
     bool exit_requested = false;
@@ -47,6 +51,7 @@ struct PspHleState {
     std::filesystem::path game_root = "game_files";
     std::unordered_map<uint32_t, MemBlock> mem_blocks;
     std::unordered_map<uint32_t, ThreadInfo> threads;
+    std::vector<uint32_t> pending_threads;
     std::unordered_map<uint32_t, int32_t> semas;
     std::unordered_map<int32_t, std::FILE*> files;
     int32_t next_fd = 3;

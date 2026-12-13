@@ -6,6 +6,7 @@
 #include <cstring>
 #include <fstream>
 #include <iostream>
+#include <stdexcept>
 #include <unordered_set>
 
 namespace psp {
@@ -149,6 +150,9 @@ void hle_stub_handler(PspCpuContext& ctx, uint32_t stub_addr) {
         return;
     }
     ++hle->stub_call_count;
+    if (hle->max_stub_calls > 0 && hle->stub_call_count > hle->max_stub_calls) {
+        throw std::runtime_error("max_stub_calls reached");
+    }
 
     const psp_recomp::StubEntry* stub = psp_recomp::lookup_stub(stub_addr);
     if (!stub) {
@@ -193,6 +197,11 @@ void hle_stub_handler(PspCpuContext& ctx, uint32_t stub_addr) {
             ctx.r[2] = PspHleState::kHeapEnd - hle->heap_cursor;
             return;
         }
+        if (name == "nid_SysMemUserForUser_0x7591c7db" || name == "nid_SysMemUserForUser_0xf77d77cb") {
+            // sceKernelSetCompiledSdkVersion / sceKernelSetCompilerVersion
+            ctx.r[2] = 0;
+            return;
+        }
     }
 
     // --- ThreadManForUser ---
@@ -209,6 +218,19 @@ void hle_stub_handler(PspCpuContext& ctx, uint32_t stub_addr) {
             return;
         }
         if (name == "sceKernelStartThread") {
+            uint32_t thid = ctx.r[4];
+            auto it = hle->threads.find(thid);
+            if (it != hle->threads.end()) {
+                it->second.arglen = ctx.r[5];
+                it->second.argp = ctx.r[6];
+                hle->pending_threads.push_back(thid);
+                if (hle->trace_stubs) {
+                    std::cout << "[HLE] Queued thread uid=" << thid
+                              << " name='" << it->second.name
+                              << "' entry=0x" << std::hex << it->second.entry
+                              << " stack=0x" << it->second.stack_size << std::dec << "\n";
+                }
+            }
             ctx.r[2] = 0;
             return;
         }
@@ -267,6 +289,9 @@ void hle_stub_handler(PspCpuContext& ctx, uint32_t stub_addr) {
     if (lib == "sceDisplay") {
         if (name == "sceDisplayWaitVblankStart" || name == "sceDisplayWaitVblankStartCB") {
             ++hle->vblank_count;
+            if (hle->max_vblanks > 0 && hle->vblank_count >= hle->max_vblanks) {
+                throw std::runtime_error("max_vblanks reached");
+            }
             ctx.r[2] = 0;
             return;
         }
@@ -390,7 +415,15 @@ void hle_indirect_call_handler(PspCpuContext& ctx, uint32_t target_addr) {
         hle_stub_handler(ctx, target_addr);
         return;
     }
-    std::cerr << "[HLE] Unresolved indirect call to 0x" << std::hex << target_addr << std::dec << "\n";
+    static uint32_t unresolved_count = 0;
+    ++unresolved_count;
+    if (unresolved_count <= 20) {
+        std::cerr << "[HLE] Unresolved indirect call to 0x" << std::hex << target_addr
+                  << " (from ra=0x" << ctx.r[31] << ")" << std::dec << "\n";
+    }
+    if (unresolved_count >= 25) {
+        throw std::runtime_error("too many unresolved indirect calls");
+    }
 }
 
 void hle_unhandled_insn_handler(PspCpuContext& ctx, uint32_t pc, uint32_t word) {
